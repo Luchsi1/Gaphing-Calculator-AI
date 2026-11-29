@@ -18,6 +18,8 @@ export interface ItemBase {
   id: string;
   line: number;
   color: string;
+  /** Bezug für die Geometrie: Funktionsname (f) oder Zeilenkennung (line-3) */
+  key?: string;
 }
 
 /** Ausdruck einer expliziten Funktion samt Parametern – Grundlage der Funktionsanalyse. */

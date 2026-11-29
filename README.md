@@ -68,11 +68,47 @@ Die Geometrie-Werkzeuge liegen direkt über dem Graphen und zeichnen in dasselbe
 - **Messen**: Abstand, Winkel, Fläche, Umfang – mit LaTeX-Ausgabe und, wo beweisbar, **exaktem Wert** (z. B. `2\sqrt{2}`, `8\pi`, `90^\circ`); sonst `\approx`.
 - Klick auf leere Fläche legt Punkte an. Punkte rasten nur nahe an Rasterlinien ein (sanfter Magnet; Alt = aus), sonst bewegen sie sich frei und behalten exakte Dezimalkoordinaten. Strg+Z / Strg+Y, Entf löscht (samt abhängigen Objekten), Esc bricht ab.
 - Objektliste links: Gleichungen und Koordinaten als LaTeX, Ein-/Ausblenden, Löschen.
+- **Mit Funktionen verbunden**: „Punkt auf Funktion“ (ziehbar entlang der Kurve, y folgt `f(x)`), Schnittpunkte von Funktionen mit Geraden, Strecken, Kreisen und anderen Funktionen (exakt, wo es möglich ist, sonst numerisch), Tangente und Normale im Punkt. Ändert sich der Funktionsterm oder ein Slider, folgen alle abhängigen Objekte.
 - Bei logarithmischen Achsen ist die Geometrie ausgeschaltet.
 
+## Ausdruckseditor (`src/editor`, `ExprEditor.tsx`)
+Links stehen deine Ausdrücke als Zeilenliste. Jede Zeile hat ein Eingabefeld (LaTeX), darunter die gerenderte Vorschau oder die Fehlermeldung, eine Farbe, einen Griff zum Umsortieren und Knöpfe für Ausblenden, Notiz, Duplizieren und Löschen.
+
+- **Enter** legt eine neue Zeile an, **Rückschritt in leerer Zeile** löscht sie, **↑/↓** wechseln die Zeile, **Alt+↑/↓** verschieben sie; Ziehen am Griff (⋮⋮) sortiert um.
+- **Strg+Z / Strg+Y** machen Änderungen an den Ausdrücken rückgängig; schnelles Tippen zählt als ein Schritt.
+- **Vervollständigung:** Tippe `\si` und wähle mit Pfeiltasten und Tab/Enter, z. B. `\sin()` oder `\frac{}{}` mit Cursor an der richtigen Stelle.
+- **Bausteinleiste** über der Liste (Bruch, Wurzel, Potenz, π, sin, ∫, …) fügt an der Cursorposition ein; eine Markierung wandert dabei in die erste Klammer.
+- **Quelltext** schaltet auf ein Textfeld für alle Zeilen um (praktisch zum Einfügen vieler Zeilen).
+- Mehrzeiliger Text, den du in eine Zeile einfügst, wird auf mehrere Zeilen verteilt.
+- Ausgeblendete Zeilen werden nicht gezeichnet; Geometrie, die an einer solchen Funktion hängt, ist solange „nicht definiert“. Geometrie bleibt auch beim Umsortieren an ihrer Funktion.
+
+## Projekte, Speichern und Export (`src/project`, `ProjectBar.tsx`)
+Alles, was du eingibst, wird automatisch gespeichert (Ausdrücke, Slider, Geometrie, Ansicht) und beim nächsten Start wieder geöffnet. Oben rechts neben den Reitern:
+
+- **Projektname** (zum Umbenennen anklicken) und Speicherstatus.
+- **Projekte ▾**: neues Projekt, Duplizieren, Importieren (Datei oder aus der Zwischenablage), Liste aller Projekte zum Öffnen und Löschen (Löschen braucht einen zweiten Klick).
+- **Export ▾**: Projekt als `.json` (Sicherung/Weitergabe), Graph als PNG oder SVG (immer helles Design, ohne Auswahlmarkierungen), Ausdrücke und Geometrie als LaTeX-Dokument. Überall gibt es auch „Kopieren“ in die Zwischenablage.
+
+Die Projekte liegen im lokalen Speicher der App; sie überleben Neustarts, sind aber an die Bundle-Kennung der App gebunden (Sicherung per JSON-Export ist ratsam, besonders vor einer Umbenennung der App).
+
+### Ausdrücke steuern die Geometrie
+Koordinaten und Radius lassen sich an Ausdrücke mit Slidern binden – damit lässt sich Geometrie animieren:
+
+- In der Objektliste bei einem Punkt auf **ƒ** klicken und z. B. `x = a`, `y = 2a+1` eintragen (Slider `a` anlegen, wenn er fehlt). Der Punkt folgt dem Slider; leeres Feld = wieder frei beweglich.
+- Bei einem **Punkt auf einer Funktion** lässt sich x binden (`a`), bei einem **Kreis mit Radius** der Radius (`a+1`). Im Werkzeug „Kreis (Radius)“ kann man gleich einen Ausdruck statt einer Zahl ins Radiusfeld schreiben.
+- Verfügbar sind Slider und Konstanten (`a=2`); Werte bleiben exakt, wenn die Slider glatte Dezimalzahlen haben.
+
+### Geometrie in Ausdrücken
+Werte aus der Geometrie lassen sich wie Slider in Ausdrücken verwenden:
+
+- **Messungen** (Abstand, Winkel, Fläche, Umfang) unter ihrem Namen: Lege z. B. einen Abstand an, nenne ihn mit ✎ in der Objektliste `d` und schreibe `f(x)=d x^2`. Zieht man die Punkte, ändert sich die Kurve mit.
+- **Punktkoordinaten** als `x_A` und `y_A` (Punkt `A`).
+- Winkel sind in Grad (im Bogenmaß: mal π/180). Slider und Konstanten wie `a=2` haben Vorrang vor Geometrienamen.
+- Unter dem Editor steht, welche Werte gerade aus der Geometrie kommen. In der Objektliste steht, welche Namen verwendbar sind.
+
 ### Noch nicht enthalten
-Transformationen/Tangenten/Ortslinien in der Geometrie, komplexe Zahlen, Vektor- und Matrixrechnung (Matrizen werden geparst und gesetzt), Folgen, Speichern/Export von Projekten,
-WYSIWYG-Formeleditor, Undo/Redo für Ausdrücke. Ausführlicher Stand und Planung: `HANDOVER.md`.
+Transformationen/Ortslinien in der Geometrie, Tangenten an Kreise, komplexe Zahlen, Vektor- und Matrixrechnung (Matrizen werden geparst und gesetzt), Folgen, Ordner/Tags für Projekte, Drucken, native Dateidialoge,
+WYSIWYG-Formeleditor, Ordner im Ausdruckspanel. Ausführlicher Stand und Planung: `HANDOVER.md`.
 
 ## Graph (`src/graph`, `GraphView.tsx`)
 

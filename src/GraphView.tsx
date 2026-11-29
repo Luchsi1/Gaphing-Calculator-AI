@@ -6,11 +6,15 @@ import {
 import type { PlotItem } from "./graph/items.ts";
 import { type History, commit as commitHistory, replace, checkpoint, undo, redo } from "./geometry/history.ts";
 import type { Values } from "./geometry/compute.ts";
-import { movePoint, removeObject, find, isFreePoint } from "./geometry/model.ts";
-import { renderGeometry, hitTest } from "./geometry/render.ts";
+import { movePoint, removeObject, find, isDraggable } from "./geometry/model.ts";
+import type { FnEnv } from "./geometry/functions.ts";
+import { hitFunction } from "./geometry/fnhit.ts";
+import { type GeoScene, renderGeometry, hitTest } from "./geometry/render.ts";
+import type { ViewState } from "./project/format.ts";
+import { SvgContext } from "./project/svg.ts";
 import { type Tool, type PickResult, TOOLS, applyPick } from "./geometry/tools.ts";
 import { placePoint } from "./geometry/snap.ts";
-import { type DrawnItem, type GridOptions, LIGHT, DARK, drawBackground, drawItems, drawMarker } from "./graph/draw.ts";
+import { type DrawnItem, type GridOptions, LIGHT, DARK, drawBackground, drawItems, drawMarker, type Theme } from "./graph/draw.ts";
 
 interface Hover {
   px: number;
@@ -54,16 +58,36 @@ export interface GeoBinding {
   history: History;
   setHistory: (f: (h: History) => History) => void;
   vals: Values;
+  /** Funktionen aus den Ausdrücken (für Punkt auf Funktion, Schnittpunkte, Tangente) */
+  fns: FnEnv;
+  /** Slider und Konstanten (für Radius als Ausdruck) */
+  scope: Record<string, number>;
   selected: string[];
   setSelected: (s: string[] | ((p: string[]) => string[])) => void;
 }
 
 const GROUPS: ("Zeichnen" | "Konstruieren" | "Messen")[] = ["Zeichnen", "Konstruieren", "Messen"];
 const TOOL_IDS = Object.keys(TOOLS) as Tool[];
+/** Werkzeuge, die auch Funktionsgraphen als Klickziel annehmen */
+const FN_TOOLS = new Set<Tool>(["pointonfn", "intersect", "tangent", "normal"]);
+
+/** Ausgabe der aktuellen Zeichnung als SVG-Text oder PNG (immer im hellen Design, ohne Auswahlmarkierungen). */
+export interface GraphExporter {
+  width: number;
+  height: number;
+  svg: () => string;
+  png: () => Promise<Blob | null>;
+}
 
 interface Props {
   items: PlotItem[];
   geo?: GeoBinding;
+  /** Ansicht aus einem Projekt wiederherstellen (bei neuer `id`; ohne `state`: Standardansicht) */
+  restore?: { id: number; state: ViewState | null };
+  /** meldet geänderte Ansicht (verzögert) zum Speichern */
+  onViewState?: (s: ViewState) => void;
+  /** wird mit den Exportfunktionen befüllt, solange der Graph angezeigt wird */
+  exporter?: { current: GraphExporter | null };
   /** Punkte mit Beschriftung, die beim Überfahren angezeigt wird */
   markers?: HoverMarker[];
   /** meldet den sichtbaren x-Bereich (verzögert) */
@@ -73,7 +97,7 @@ interface Props {
   picking?: boolean;
 }
 
-export default function GraphView({ items, geo, markers, onRange, onPick, picking }: Props) {
+export default function GraphView({ items, geo, restore, onViewState, exporter, markers, onRange, onPick, picking }: Props) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -90,6 +114,33 @@ export default function GraphView({ items, geo, markers, onRange, onPick, pickin
   onPickRef.current = onPick;
   const onRangeRef = useRef(onRange);
   onRangeRef.current = onRange;
+  const restoreId = restore ? restore.id : 0;
+  useEffect(() => {
+    const st = restore ? restore.state : null;
+    if (st) {
+      setView((v) => ({ ...v, cx: st.cx, cy: st.cy, sx: st.sx, sy: st.sy, xScale: st.xScale, yScale: st.yScale }));
+      setShowGrid(st.showGrid);
+      setGridX(st.gridX);
+      setGridY(st.gridY);
+    } else {
+      setView((v) => defaultView(v.width, v.height));
+      setShowGrid(true);
+      setGridX("");
+      setGridY("");
+    }
+    // nur bei neuer Projekt-Kennung
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [restoreId]);
+  const onViewStateRef = useRef(onViewState);
+  onViewStateRef.current = onViewState;
+  useEffect(() => {
+    const t = window.setTimeout(
+      () => onViewStateRef.current?.({ cx: view.cx, cy: view.cy, sx: view.sx, sy: view.sy, xScale: view.xScale, yScale: view.yScale, showGrid, gridX, gridY }),
+      350
+    );
+    return () => window.clearTimeout(t);
+  }, [view.cx, view.cy, view.sx, view.sy, view.xScale, view.yScale, showGrid, gridX, gridY]);
+
   const pickingRef = useRef<boolean>(!!picking);
   pickingRef.current = !!picking;
 
@@ -104,6 +155,8 @@ export default function GraphView({ items, geo, markers, onRange, onPick, pickin
   selectedRef.current = geo ? geo.selected : [];
   const geoRef = useRef(geo);
   geoRef.current = geo;
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
   const toolRef = useRef(tool);
   toolRef.current = tool;
   const picksRef = useRef(picks);
@@ -184,10 +237,15 @@ export default function GraphView({ items, geo, markers, onRange, onPick, pickin
       const v = viewRef.current;
       const cc = g.history.present;
       const t = toolRef.current;
-      const opts = { radius: Math.max(1e-9, Number(radiusRef.current.replace(",", ".")) || 1) };
+      // Radius: Zahl oder Ausdruck (z. B. a+1 → Kreis folgt dem Slider)
+      const rt = radiusRef.current.trim();
+      const rn = Number(rt.replace(",", "."));
+      const isExpr = rt !== "" && !Number.isFinite(rn);
+      const opts = { radius: Number.isFinite(rn) && rn > 0 ? rn : 1, radiusExpr: isExpr ? rt : undefined, fns: g.fns, scope: g.scope };
       const at = placePoint(v, p.px, p.py, snapRef.current && !noMagnet);
       const picks0 = picksRef.current.filter((id) => !!find(cc, id));
       let res: PickResult | null = null;
+      let fnMessage = "";
       for (const id of hitTest(cc, g.vals, v, p.px, p.py)) {
         const r = applyPick(cc, t, picks0, { type: "object", id }, opts);
         if (!r.message) {
@@ -195,7 +253,18 @@ export default function GraphView({ items, geo, markers, onRange, onPick, pickin
           break;
         }
       }
+      if (!res && FN_TOOLS.has(t)) {
+        const fh = hitFunction(itemsRef.current, v, p.px, p.py);
+        if (fh) {
+          // x an der Klickstelle; Magnet rastet nur die x-Achse ein
+          const fx = placePoint(v, xToPx(v, fh.x), p.py, snapRef.current && !noMagnet).x;
+          const r = applyPick(cc, t, picks0, { type: "fn", key: fh.key, x: fx }, opts);
+          if (!r.message) res = r;
+          else fnMessage = r.message;
+        }
+      }
       if (!res) res = applyPick(cc, t, picks0, { type: "empty", x: at.x, y: at.y }, opts);
+      if (res.message && fnMessage) res = { ...res, message: fnMessage };
       if (res.message) {
         setMessage(res.message);
         return;
@@ -217,7 +286,7 @@ export default function GraphView({ items, geo, markers, onRange, onPick, pickin
       if (g && geoActive() && toolRef.current === "move") {
         const p = local(e);
         const hits = hitTest(g.history.present, g.vals, viewRef.current, p.px, p.py);
-        const free = hits.find((id) => isFreePoint(find(g.history.present, id)));
+        const free = hits.find((id) => isDraggable(find(g.history.present, id)));
         if (free) {
           dragPoint = free;
           g.setSelected([free]);
@@ -397,6 +466,62 @@ export default function GraphView({ items, geo, markers, onRange, onPick, pickin
   const grid: GridOptions = { show: showGrid, stepX: toStep(gridX), stepY: toStep(gridY) };
   const gridKey = `${grid.show}|${grid.stepX}|${grid.stepY}`;
 
+  /** Hintergrund, Funktionen, Geometrie, Auswahlringe und Beschriftungen – gemeinsam für Bildschirm, PNG und SVG */
+  const paintBase = (ctx: CanvasRenderingContext2D, sc: GeoScene | null, theme: Theme): void => {
+    drawBackground(ctx, view, theme, grid);
+    drawItems(ctx, view, drawn);
+    if (!sc) return;
+    drawItems(ctx, view, sc.items);
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = "rgba(45,112,179,0.55)";
+    for (let i = 0; i < sc.halos.length; i += 2) {
+      ctx.beginPath();
+      ctx.arc(sc.halos[i], sc.halos[i + 1], 10, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.font = "600 13px system-ui, 'Segoe UI', sans-serif";
+    ctx.textBaseline = "alphabetic";
+    ctx.textAlign = "left";
+    for (const l of sc.labels) {
+      if (l.px < -50 || l.px > view.width + 50 || l.py < -20 || l.py > view.height + 20) continue;
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = theme.bg;
+      ctx.strokeText(l.text, l.px, l.py);
+      ctx.fillStyle = l.color;
+      ctx.fillText(l.text, l.px, l.py);
+    }
+  };
+
+  // Export (PNG/SVG): aktuelle Ansicht, helles Design, ohne Auswahlmarkierungen
+  useEffect(() => {
+    if (!exporter) return;
+    const exportScene = (): GeoScene | null => (geo && geoOn ? renderGeometry(geo.history.present, geo.vals, view, new Set(), showLabels) : null);
+    exporter.current = {
+      width: view.width,
+      height: view.height,
+      svg: () => {
+        const rec = new SvgContext(view.width, view.height);
+        paintBase(rec as unknown as CanvasRenderingContext2D, exportScene(), LIGHT);
+        return rec.toString();
+      },
+      png: () =>
+        new Promise<Blob | null>((resolve) => {
+          const cv = document.createElement("canvas");
+          const k = 2;
+          cv.width = Math.max(1, Math.round(view.width * k));
+          cv.height = Math.max(1, Math.round(view.height * k));
+          const cx = cv.getContext("2d");
+          if (!cx) return resolve(null);
+          cx.setTransform(k, 0, 0, k, 0, 0);
+          paintBase(cx, exportScene(), LIGHT);
+          cv.toBlob((b) => resolve(b), "image/png");
+        }),
+    };
+    return () => {
+      exporter.current = null;
+    };
+  });
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -409,41 +534,19 @@ export default function GraphView({ items, geo, markers, onRange, onPick, pickin
     canvas.style.height = `${view.height}px`;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const theme = dark ? DARK : LIGHT;
-    drawBackground(ctx, view, theme, grid);
-    drawItems(ctx, view, drawn);
-    if (scene && geo) {
-      drawItems(ctx, view, scene.items);
-      // Gummiband vom zuletzt gewählten Punkt zum Mauszeiger
-      const lastPick = picks.length ? geo.vals[picks[picks.length - 1]] : null;
-      if (hover && lastPick && lastPick.t === "point" && tool !== "move") {
-        ctx.save();
-        ctx.setLineDash([6, 5]);
-        ctx.lineWidth = 1.5;
-        ctx.strokeStyle = theme.axis;
-        ctx.beginPath();
-        ctx.moveTo(xToPx(view, lastPick.x), yToPx(view, lastPick.y));
-        ctx.lineTo(hover.px, hover.py);
-        ctx.stroke();
-        ctx.restore();
-      }
-      ctx.lineWidth = 2.5;
-      ctx.strokeStyle = "rgba(45,112,179,0.55)";
-      for (let i = 0; i < scene.halos.length; i += 2) {
-        ctx.beginPath();
-        ctx.arc(scene.halos[i], scene.halos[i + 1], 10, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-      ctx.font = "600 13px system-ui, 'Segoe UI', sans-serif";
-      ctx.textBaseline = "alphabetic";
-      ctx.textAlign = "left";
-      for (const l of scene.labels) {
-        if (l.px < -50 || l.px > view.width + 50 || l.py < -20 || l.py > view.height + 20) continue;
-        ctx.lineWidth = 3;
-        ctx.strokeStyle = theme.bg;
-        ctx.strokeText(l.text, l.px, l.py);
-        ctx.fillStyle = l.color;
-        ctx.fillText(l.text, l.px, l.py);
-      }
+    paintBase(ctx, scene, theme);
+    // Gummiband vom zuletzt gewählten Punkt zum Mauszeiger
+    const lastPick = geo && picks.length ? geo.vals[picks[picks.length - 1]] : null;
+    if (hover && lastPick && lastPick.t === "point" && tool !== "move") {
+      ctx.save();
+      ctx.setLineDash([6, 5]);
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = theme.axis;
+      ctx.beginPath();
+      ctx.moveTo(xToPx(view, lastPick.x), yToPx(view, lastPick.y));
+      ctx.lineTo(hover.px, hover.py);
+      ctx.stroke();
+      ctx.restore();
     }
     if (hoverMarker) {
       ctx.beginPath();
@@ -499,7 +602,7 @@ export default function GraphView({ items, geo, markers, onRange, onPick, pickin
             <label><input type="checkbox" checked={showLabels} onChange={(e: { target: { checked: boolean } }) => setShowLabels(e.target.checked)} /> Beschriftung</label>
             {tool === "circler" && (
               <label>
-                Radius <input className="num" value={radiusText} onChange={(e: { target: { value: string } }) => setRadiusText(e.target.value)} />
+                Radius <input className="num" title="Zahl oder Ausdruck mit Slidern, z. B. a+1" value={radiusText} onChange={(e: { target: { value: string } }) => setRadiusText(e.target.value)} />
               </label>
             )}
             {!geoOn && <span className="note">Geometrie braucht lineare Achsen (x log / y log ausschalten).</span>}
@@ -532,7 +635,7 @@ export default function GraphView({ items, geo, markers, onRange, onPick, pickin
         ) : geoOn && tool !== "move" ? (
           <span>
             {TOOLS[tool].hint}
-            {picks.length > 0 && geo ? ` Gewählt: ${picks.map((id) => find(geo.history.present, id)?.name ?? "?").join(", ")}.` : ""}
+            {picks.length > 0 && geo ? ` Gewählt: ${picks.map((id) => (id.startsWith("fn:") ? id.slice(3) : find(geo.history.present, id)?.name ?? "?")).join(", ")}.` : ""}
             {hover ? ` (x = ${formatCoord(xFromPx(view, hover.px))}, y = ${formatCoord(yFromPxSafe(view, hover))})` : ""}
           </span>
         ) : hoverMarker ? (

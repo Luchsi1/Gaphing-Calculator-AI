@@ -1,34 +1,21 @@
 // Auswertung der Konstruktion: numerische Werte (für Zeichnung) und – wo möglich – exakte Werte (Expr, für LaTeX).
 // Exakt sind: Punkte mit „glatten“ Dezimalkoordinaten, Mittelpunkte, Schnittpunkte von Geraden/Strecken/Strahlen,
 // Abstände, Umfänge, Flächen, Kreisgleichungen sowie Winkel mit bekanntem Kosinus.
-import {
-  type Expr, num, add, mul, pow, sym, simplify, rationalOf, toLatex, NEG1,
-} from "../engine/index.ts";
-import { type Construction, type GObject, type Def, find } from "./model.ts";
+import { type Expr, num, add, pow, sym, toLatex } from "../engine/index.ts";
+import { type Construction, type GObject, type Def, type Binding, find } from "./model.ts";
+import { type Scope, evalBound } from "./bound.ts";
+import { plus, sub, times, div, sqrtE, neg, isZeroE, exactOf } from "./exact.ts";
+import { type FnEnv, getFn, exactValueAt, fnCurveIntersections, fnFnIntersections, fnTangent } from "./functions.ts";
 
 const TAU = Math.PI * 2;
 const EPS = 1e-12;
 
-// ---------- Exakte Hilfsfunktionen ----------
-const S = simplify;
-const plus = (a: Expr, b: Expr): Expr => S(add(a, b));
-const sub = (a: Expr, b: Expr): Expr => S(add(a, mul(NEG1, b)));
-const times = (a: Expr, b: Expr): Expr => S(mul(a, b));
-const div = (a: Expr, b: Expr): Expr => S(mul(a, pow(b, NEG1)));
-const sqrtE = (a: Expr): Expr => S(pow(a, num(1, 2)));
-const isZeroE = (e: Expr): boolean => e.t === "num" && e.n === 0n;
-
-/** Exakte Darstellung einer Koordinate, falls sie eine Dezimalzahl mit höchstens 6 Nachkommastellen ist. */
-export function exactOf(x: number): Expr | null {
-  if (!Number.isFinite(x) || Math.abs(x) >= 1e6) return null;
-  const r = Math.round(x * 1e6);
-  return Math.abs(x - r / 1e6) < 1e-12 ? rationalOf(x) : null;
-}
+export { exactOf };
 
 // ---------- Werte ----------
 export interface ExPt { x: Expr; y: Expr }
 
-export interface PointVal { t: "point"; x: number; y: number; ex?: ExPt }
+export interface PointVal { t: "point"; x: number; y: number; ex?: ExPt; /** LaTeX-Name der Funktion, auf der der Punkt liegt */ fnLabel?: string }
 
 /** Gerade, Strecke, Strahl, Vektor: Aufpunkt p, Einheitsrichtung d, gültiger Parameterbereich [lo, hi]. */
 export interface LineVal {
@@ -180,7 +167,15 @@ export function rawIntersections(a: Val | null, b: Val | null): (PointVal | null
 }
 
 // ---------- Auswertung ----------
-export function evaluate(c: Construction): Values {
+/** Wert eines Zahlenfelds: fester Wert oder – falls gebunden – der ausgewertete Ausdruck (null, wenn dieser nicht auswertbar ist). */
+function axisValue(fixed: number, expr: string | undefined, scope: Scope | undefined): { v: number; ex: Expr | null } | null {
+  if (!expr) return { v: fixed, ex: exactOf(fixed) };
+  const b = evalBound(expr, scope ?? {});
+  return b ? { v: b.value, ex: b.ex } : null;
+}
+
+/** `scope`: Slider und Konstanten für gebundene Felder (Koordinaten, Radius, x auf Funktionen). */
+export function evaluate(c: Construction, env?: FnEnv, scope?: Scope): Values {
   const vals: Values = {};
   const pt = (id: string): PointVal | null => {
     const v = vals[id];
@@ -188,7 +183,7 @@ export function evaluate(c: Construction): Values {
   };
   for (const o of c.objects) {
     try {
-      vals[o.id] = evalObject(c, o.def, vals, pt);
+      vals[o.id] = evalObject(c, o.def, vals, pt, env, scope, o.bind);
     } catch {
       vals[o.id] = null;
     }
@@ -196,13 +191,43 @@ export function evaluate(c: Construction): Values {
   return vals;
 }
 
-function evalObject(c: Construction, d: Def, vals: Values, pt: (id: string) => PointVal | null): Val | null {
+function evalObject(c: Construction, d: Def, vals: Values, pt: (id: string) => PointVal | null, env?: FnEnv, scope?: Scope, bind?: Binding): Val | null {
   const name = (id: string): string => find(c, id)?.name ?? "?";
   switch (d.k) {
     case "point": {
-      const ex = exactOf(d.x);
-      const ey = exactOf(d.y);
-      return { t: "point", x: d.x, y: d.y, ...(ex && ey ? { ex: { x: ex, y: ey } } : {}) };
+      const ax = axisValue(d.x, bind?.x, scope);
+      const ay = axisValue(d.y, bind?.y, scope);
+      if (!ax || !ay) return null;
+      return { t: "point", x: ax.v, y: ay.v, ...(ax.ex && ay.ex ? { ex: { x: ax.ex, y: ay.ex } } : {}) };
+    }
+    case "onfn": {
+      const f = getFn(env, d.fn);
+      const ax = axisValue(d.x, bind?.x, scope);
+      if (!f || !ax) return null;
+      const y = f.probe(ax.v);
+      if (!Number.isFinite(y)) return null;
+      const p: PointVal = { t: "point", x: ax.v, y, fnLabel: f.label };
+      const ey = ax.ex ? exactValueAt(f, ax.ex) : null;
+      if (ax.ex && ey) p.ex = { x: ax.ex, y: ey };
+      return p;
+    }
+    case "fncurve": {
+      const f = getFn(env, d.fn);
+      const g = vals[d.c];
+      if (!f || !g || !(g.t === "line" || g.t === "segment" || g.t === "ray" || g.t === "circle" || g.t === "arc")) return null;
+      return fnCurveIntersections(f, g)[d.n] ?? null;
+    }
+    case "fnfn": {
+      const f = getFn(env, d.f);
+      const g = getFn(env, d.g);
+      return f && g && f !== g ? fnFnIntersections(f, g)[d.n] ?? null : null;
+    }
+    case "tangent": case "normal": {
+      const po = find(c, d.p);
+      const p = pt(d.p);
+      if (!po || po.def.k !== "onfn" || !p) return null;
+      const f = getFn(env, po.def.fn);
+      return f ? fnTangent(f, p, d.k) : null;
     }
     case "midpoint": {
       const a = pt(d.a);
@@ -237,10 +262,10 @@ function evalObject(c: Construction, d: Def, vals: Values, pt: (id: string) => P
     }
     case "circler": {
       const m = pt(d.c);
-      if (!m) return null;
-      const v: CircleVal = { t: "circle", cx: m.x, cy: m.y, r: d.r };
-      const er = exactOf(d.r);
-      if (m.ex && er) v.ex = { cx: m.ex.x, cy: m.ex.y, r2: times(er, er) };
+      const ar = axisValue(d.r, bind?.r, scope);
+      if (!m || !ar || !(ar.v > 0)) return null;
+      const v: CircleVal = { t: "circle", cx: m.x, cy: m.y, r: ar.v };
+      if (m.ex && ar.ex) v.ex = { cx: m.ex.x, cy: m.ex.y, r2: times(ar.ex, ar.ex) };
       return v;
     }
     case "arc": {
@@ -358,8 +383,6 @@ function evalObject(c: Construction, d: Def, vals: Values, pt: (id: string) => P
   }
 }
 
-const neg = (a: Expr): Expr => S(mul(NEG1, a));
-
 const R2 = Math.SQRT2 / 2;
 const R3 = Math.sqrt(3) / 2;
 const NICE_ANGLES = [
@@ -472,10 +495,12 @@ export function describe(c: Construction, vals: Values, o: GObject): string | nu
   if (!v) return null;
   const nm = (id: string): string => find(c, id)?.name ?? "?";
   switch (v.t) {
-    case "point":
-      return v.ex
+    case "point": {
+      const on = v.fnLabel ? `\\ \\left(\\text{auf }${v.fnLabel}\\right)` : "";
+      return (v.ex
         ? `${o.name} = \\left(${toLatex(v.ex.x)},\\, ${toLatex(v.ex.y)}\\right)${hasIrrational(v.ex) ? ` \\approx \\left(${fmt(v.x)},\\, ${fmt(v.y)}\\right)` : ""}`
-        : `${o.name} \\approx \\left(${fmt(v.x)},\\, ${fmt(v.y)}\\right)`;
+        : `${o.name} \\approx \\left(${fmt(v.x)},\\, ${fmt(v.y)}\\right)`) + on;
+    }
     case "line": case "ray":
       return `${o.name}:\\ ${v.ex ? exactLineEquation(v.ex) : numericLineEquation(v)}${v.t === "ray" ? "\\ (\\text{Strahl})" : ""}`;
     case "segment": {

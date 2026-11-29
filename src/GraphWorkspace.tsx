@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import GraphView, { type HoverMarker, type GeoBinding } from "./GraphView.tsx";
+import GraphView, { type HoverMarker, type GeoBinding, type GraphExporter } from "./GraphView.tsx";
+import type { ViewState } from "./project/format.ts";
 import Tex from "./Tex.tsx";
 import type { PlotItem } from "./graph/items.ts";
 import type { LineInfo } from "./graph/model.ts";
@@ -33,6 +34,9 @@ interface Props {
   lines: LineInfo[];
   onAddLine: (latex: string) => void;
   geo?: GeoBinding;
+  restore?: { id: number; state: ViewState | null };
+  onViewState?: (s: ViewState) => void;
+  exporter?: { current: GraphExporter | null };
 }
 
 function AddBtn({ onClick }: { onClick: () => void }) {
@@ -47,7 +51,7 @@ const Badge = ({ exact }: { exact: boolean }) => (
   <span className={exact ? "badge exact" : "badge approx"}>{exact ? "exakt" : "Näherung"}</span>
 );
 
-export default function GraphWorkspace({ items, lines, onAddLine, geo }: Props) {
+export default function GraphWorkspace({ items, lines, onAddLine, geo, restore, onViewState, exporter }: Props) {
   const curves = useMemo(() => items.filter((i) => i.curve), [items]);
   const [sel, setSel] = useState<number | null>(null);
   const [sel2, setSel2] = useState<number | null>(null);
@@ -214,7 +218,7 @@ export default function GraphWorkspace({ items, lines, onAddLine, geo }: Props) 
   return (
     <div className="workspace">
       <div className="graph-col">
-        <GraphView items={allItems} geo={geo} markers={markers} onRange={onRange} onPick={picking ? onPick : undefined} picking={picking} />
+        <GraphView items={allItems} geo={geo} restore={restore} onViewState={onViewState} exporter={exporter} markers={markers} onRange={onRange} onPick={picking ? onPick : undefined} picking={picking} />
       </div>
       <button className="panel-toggle" onClick={() => setOpen(!open)}>{open ? "Analyse ▸" : "◂ Analyse"}</button>
       {open && (

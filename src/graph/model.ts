@@ -115,7 +115,13 @@ export function extractRange(cond: Expr, v: string, ctx: Context): { lo: number 
   return { lo, hi };
 }
 
-export function buildModel(src: string, extraParams: Record<string, number> = {}): PlotModel {
+/** Optionen für Zeilen mit eigener Kennung/Farbe (Ausdruckseditor): `ids[i]` macht die Funktion der Zeile i für die Geometrie unter `row:<Kennung>` ansprechbar. */
+export interface ModelOptions {
+  ids?: readonly string[];
+  colors?: readonly (string | undefined)[];
+}
+
+export function buildModel(src: string, extraParams: Record<string, number> = {}, opts: ModelOptions = {}): PlotModel {
   const raw = src.split("\n");
   const blank = raw.map((s) => s.trim() === "");
 
@@ -184,9 +190,9 @@ export function buildModel(src: string, extraParams: Record<string, number> = {}
   const allMissing = new Set<string>();
 
   const lines: LineInfo[] = parsed.map((p, i) => {
-    const color = PALETTE[i % PALETTE.length];
+    const color = opts.colors?.[i] ?? PALETTE[i % PALETTE.length];
     const base = { index: i, src: raw[i], color };
-    const itemBase = { id: `line-${i}`, line: i, color };
+    const itemBase = { id: `line-${i}`, line: i, color, key: opts.ids?.[i] ? `row:${opts.ids[i]}` : `line-${i}` };
     if (!p) return { ...base, kind: "empty" as const };
     if ("err" in p) {
       return { ...base, kind: "error" as const, message: messageOf(p.err), pos: p.err instanceof ParseError ? p.err.pos : undefined };
@@ -230,7 +236,7 @@ export function buildModel(src: string, extraParams: Record<string, number> = {}
         const m = missingOf([expr.body], [expr.params[0]]);
         if (m.length) return pending(m);
         const f1 = compile(expr.body, [expr.params[0]], ctx);
-        const it = explicitItem(itemBase, (x) => f1(x), { expr: inlineDefs(expr.body, defs), v: expr.params[0], params });
+        const it = explicitItem({ ...itemBase, key: expr.name }, (x) => f1(x), { expr: inlineDefs(expr.body, defs), v: expr.params[0], params });
         const inner = expr.body.t === "restrict" ? expr.body.body : expr.body;
         it.curve = { F: add(sym("y"), mul(NEG1, subst(inlineDefs(inner, defs), { [expr.params[0]]: sym("x") }))), params };
         items.push(it);
