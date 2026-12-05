@@ -9,7 +9,7 @@ function bisect(f: (x: number) => number, a: number, b: number, fa: number): num
     const m = (a + b) / 2;
     if (m === a || m === b) break;
     const fm = f(m);
-    if (!fin(fm)) {
+    if (Number.isNaN(fm)) {
       // undefinierte Mitte: zur definierten Seite hin weitersuchen
       b = m;
       continue;
@@ -48,19 +48,52 @@ function golden(g: (x: number) => number, a: number, b: number, max: boolean): n
 
 function sample(f: (x: number) => number, a: number, b: number, n: number): { xs: number[]; ys: number[] } {
   const xs: number[] = [];
-  const ys: number[] = [];
-  for (let i = 0; i <= n; i++) {
-    const x = a + ((b - a) * i) / n;
-    let y: number;
-    try {
-      y = f(x);
-    } catch {
-      y = NaN;
-    }
-    xs.push(x);
-    ys.push(y);
+  for (let i = 0; i <= n; i++) xs.push(a + ((b - a) * i) / n);
+  return { xs, ys: xs.map(evalSafe(f)) };
+}
+
+const evalSafe = (f: (x: number) => number) => (x: number): number => {
+  try {
+    return f(x);
+  } catch {
+    return NaN;
   }
-  return { xs, ys };
+};
+
+/**
+ * Abtastpunkte für die Nullstellensuche: gleichmäßig über [a, b] **und** logarithmisch gestaffelt
+ * (feine Auflösung nahe 0 und über alle Größenordnungen). Ein reines Gleichmäßig-Raster verliert bei großem Bereich
+ * die nahe beieinander liegenden Lösungen (z. B. ln x = x − 5 im Bereich ±10⁵).
+ */
+export function scanGrid(a: number, b: number, n: number): number[] {
+  const pts = new Set<number>();
+  for (let i = 0; i <= n; i++) pts.add(a + ((b - a) * i) / n);
+  pts.add(a);
+  pts.add(b);
+  const perDecade = 48;
+  // unterhalb von 1e-6 dominiert das Rundungsrauschen (tan x − x ≈ 0): dort nicht fein abtasten, 0 ist ohnehin ein Stützpunkt
+  const tiny = 1e-6;
+  const geo = (lo: number, hi: number, sign: 1 | -1): void => {
+    if (!(hi > lo)) return;
+    const m = Math.min(20000, Math.max(2, Math.ceil(Math.log10(hi / lo) * perDecade)));
+    for (let i = 0; i <= m; i++) {
+      const x = sign * lo * Math.pow(hi / lo, i / m);
+      if (x >= a && x <= b) pts.add(x);
+    }
+  };
+  const top = (v: number): number => Math.min(Math.abs(v), 1e300);
+  if (a < 0 && b > 0) {
+    pts.add(0);
+    geo(tiny, top(b), 1);
+    geo(tiny, top(a), -1);
+  } else if (a >= 0) {
+    if (a === 0) pts.add(0);
+    geo(Math.max(a, tiny), top(b), 1);
+  } else {
+    if (b === 0) pts.add(0);
+    geo(Math.max(-b, tiny), top(a), -1);
+  }
+  return [...pts].filter((x) => Number.isFinite(x)).sort((p, q) => p - q);
 }
 
 const dedupe = (v: number[]): number[] => {
@@ -70,18 +103,22 @@ const dedupe = (v: number[]): number[] => {
 
 /** Nullstellen von f in [a, b] (Vorzeichenwechsel und berührende Nullstellen; Pole und Sprünge werden verworfen). */
 export function scanRoots(f: (x: number) => number, a: number, b: number, n = 4000): number[] {
-  const { xs, ys } = sample(f, a, b, n);
+  const xs = scanGrid(a, b, n);
+  const ys = xs.map(evalSafe(f));
+  const N = xs.length - 1;
   const roots: number[] = [];
-  for (let i = 0; i <= n; i++) if (ys[i] === 0) roots.push(xs[i]);
-  for (let i = 0; i < n; i++) {
+  for (let i = 0; i <= N; i++) if (ys[i] === 0) roots.push(xs[i]);
+  for (let i = 0; i < N; i++) {
     const yi = ys[i];
     const yj = ys[i + 1];
-    if (!fin(yi) || !fin(yj) || !(yi * yj < 0)) continue;
+    // ±∞ behält sein Vorzeichen (z. B. eˣ − 10⁶ am Überlauf); nur NaN ist undefiniert
+    if (Number.isNaN(yi) || Number.isNaN(yj) || !(yi * yj < 0)) continue;
     const r = bisect(f, xs[i], xs[i + 1], yi);
     const fr = f(r);
-    if (fin(fr) && Math.abs(fr) <= 1e-7 * Math.max(Math.abs(yi), Math.abs(yj))) roots.push(r);
+    const scale = Math.max(...[yi, yj].filter(fin).map(Math.abs), 0);
+    if (fin(fr) && scale > 1e-15 && Math.abs(fr) <= 1e-7 * scale) roots.push(r);
   }
-  for (let i = 1; i < n; i++) {
+  for (let i = 1; i < N; i++) {
     const [y0, y1, y2] = [ys[i - 1], ys[i], ys[i + 1]];
     if (!fin(y0) || !fin(y1) || !fin(y2) || y1 === 0) continue;
     if (!(y0 * y2 > 0) || !(Math.abs(y1) < Math.abs(y0) && Math.abs(y1) <= Math.abs(y2))) continue;

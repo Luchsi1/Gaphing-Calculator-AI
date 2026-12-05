@@ -3,17 +3,11 @@ import {
   parse, freeSymbols, solveEquation, solveSystem, antiderivative, toLatex, numberToLatex, add, mul, NEG1, type Expr,
 } from "../engine/index.ts";
 
-export interface Item {
-  latex: string;
-  exact: boolean;
-  note?: string;
-}
-export interface Section {
-  title: string;
-  items: Item[];
-  notes: string[];
-  error?: string;
-}
+import type { Section } from "../algebra/types.ts";
+import { computeExtras } from "../algebra/extras.ts";
+import { complexSolutionSection } from "../algebra/solutions.ts";
+
+export type { Item, Section, PlotSpec } from "../algebra/types.ts";
 
 const VAR_ORDER = ["x", "y", "z", "t", "u", "v", "w"];
 const orderVars = (s: Iterable<string>): string[] =>
@@ -27,6 +21,9 @@ const mult = (m: number): string | undefined => (m === 2 ? "doppelte Lösung" : 
 const nameOf = (v: string): string => (v.length > 1 && !v.includes("_") ? `\\${v}` : v);
 
 export function computeSections(src: string, range: [number, number] = [-10, 10]): Section[] {
+  // komplexe Zahlen, Vektoren, Matrizen, Folgen
+  const extras = computeExtras(src);
+  if (extras) return extras.map((s) => ({ ...s, extras: true }));
   const exprs: Expr[] = [];
   for (const l of src.split("\n")) {
     if (!l.trim()) continue;
@@ -36,6 +33,11 @@ export function computeSections(src: string, range: [number, number] = [-10, 10]
       /* Fehler zeigt die Zeilenliste an */
     }
   }
+  return sectionsForExprs(exprs, range);
+}
+
+/** Gleichung, Gleichungssystem (mehrere Gleichungen) oder Stammfunktion für bereits geparste Zeilen. */
+export function sectionsForExprs(exprs: Expr[], range: [number, number] = [-10, 10]): Section[] {
   const isEq = (e: Expr): e is Extract<Expr, { t: "rel" }> => e.t === "rel" && e.ops.length === 1 && e.ops[0] === "=";
   const eqs = exprs.filter(isEq);
   const out: Section[] = [];
@@ -90,6 +92,8 @@ export function computeSections(src: string, range: [number, number] = [-10, 10]
     } catch (e) {
       sec.error = e instanceof Error ? e.message : String(e);
     }
+    const cs = complexSolutionSection(first.args[0], first.args[1], v);
+    if (cs) out.push(cs);
     return out;
   }
 

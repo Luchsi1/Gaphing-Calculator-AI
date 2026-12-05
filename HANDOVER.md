@@ -1,7 +1,7 @@
 # Übergabedokument – Mathe-App (Desmos × GeoGebra als Windows-Desktop-App)
 
 Stand: Ende der Entwicklungssitzung „Geometrie-Arbeitsbereich“ (davor: „Fehlersuche und Grenzen verbessern“). Dieses Dokument ersetzt das Gesprächsprotokoll.
-Es beschreibt den **tatsächlichen** Zustand des Projekts (143 Tests grün, Typcheck sauber). Wo etwas nicht verifiziert ist, steht es ausdrücklich dabei.
+Es beschreibt den **tatsächlichen** Zustand des Projekts (172 Tests grün, Typcheck sauber). Wo etwas nicht verifiziert ist, steht es ausdrücklich dabei.
 
 ---
 
@@ -131,7 +131,10 @@ Engine (rein)        src/engine/   (ast, lexer, parser, simplify, diff, eval, la
 | `Tex.tsx` | KaTeX-Wrapper (`inline` oder Block) |
 | `styles.css` | Hell/Dunkel per `prefers-color-scheme` |
 
-### `tests/` (143 Tests, alle grün)
+### `src/algebra/` (Zusatztools, siehe 5g)
+`types.ts`, `cx.ts`, `complex.ts`, `polyroots.ts`, `solutions.ts`, `matrix.ts`, `vector.ts`, `eigen.ts`, `linear.ts`, `sequence.ts`, `extras.ts`, `miniplot.ts`; dazu `src/MiniPlot.tsx`.
+
+### `tests/` (172 Tests, alle grün)
 `engine.test.ts` (14: Parser, Präzedenz, exakte Arithmetik, Ableitung, Integrale, Definitionsbereich …), `graph.test.ts` (11: Viewport, Raster, Sampler, Zeichnen mit Mock-Kontext, Leistung), `curves.test.ts` (11: Modell-Klassifikation, implizit, Ungleichungen, parametrisch, polar, Slider), `analysis.test.ts` (13: Polynome, Suche, Analyse, Schnittpunkte, Systeme, Integration, Tangente, Fläche, Rechner-Abschnitte, Overlays), `improve.test.ts` (9: Grenzwerte, kubische Wurzeln, Systeme per Elimination, Ableitungsstriche, Druck-Regression, seeded Zufallstest, Rechnerbereich), `geometry.test.ts` (26: Modell/Validierung, Löschen mit Abhängigen, Verschieben, Invarianten per Zufall – Mittelsenkrechte, Lot, Parallele, Winkelhalbierende, Winkelsumme im Dreieck –, Schnittpunkte aller Kombinationen inkl. Tangente/Bereich/Index, exakte Messungen, Werkzeuge, Zeichnen/Treffer, riesige Kreise, Zufallskonstruktionen mit Verschieben und Löschen), `geometry-history.test.ts` (2: Verlauf, Umkreis-Invariante beim Ziehen), `geometry-functions.test.ts` (15: Umgebung aus dem Graph-Modell, Punkt auf Funktion exakt/numerisch/Ziehen/Funktionswechsel/Slider, Schnittpunkte mit Gerade/Strecke/Kreis/Bogen/Strahl, Funktion × Funktion, Tangente/Normale inkl. senkrecht/waagerecht, Werkzeuge, Funktionstreffer, Szene, Zufallskonstruktionen, Geschwindigkeit), `editor.test.ts` (11: Zeilen einfügen/löschen/duplizieren/verschieben per Zufall, Verlauf mit Zusammenfassen von Tipp-Änderungen, Prüfen geladener Zeilen, Farbe/Kennung im Modell, Geometrie bleibt beim Umsortieren an der Funktion, Projektformat 2 und Übernahme von Format 1, Vervollständigung, Bausteine), `geometry-snap.test.ts` (2: sanfter Magnet, freie Bewegung feiner als ein Pixel, Koordinaten bleiben exakt dezimal).
 
 ---
@@ -273,6 +276,33 @@ Kanonische Formen: Negation `mul(-1,x)`, Differenz = Summe, Division `pow(x,-1)`
 
 ---
 
+### 5g. Zusatztools: komplexe Zahlen, Vektoren, Matrizen, Folgen (neu, UI ungeprüft)
+
+Alles liegt in `src/algebra/` (reine Logik, kein React) und erscheint als Abschnitte im **Rechner-Reiter**; getestet in `tests/algebra.test.ts` (11 Tests). Die Anzeige (`SolveSections`, `MiniPlot`) wurde nur per Typcheck geprüft, nicht im Fenster gesehen.
+
+- `cx.ts` / `complex.ts`: komplexe Zahlen als Paar exakter Ausdrücke (Real-/Imaginärteil). `i` ist die imaginäre Einheit (freies Symbol `i`, Summationsindizes bleiben unberührt). Betrag, Argument (Vielfache von π/12 werden nachgerechnet erkannt, sonst `arctan`), Polarform, Konjugierte, Potenzen, exp/ln/sin/cos/tan/sinh/cosh/tanh, Hauptwert-Wurzeln (`\sqrt{3+4i}` = `2+i`), `\operatorname{roots}(w, n)`. Funktionen `Re`, `Im`, `arg`, `conj`, `\overline{z}`.
+- `polyroots.ts`: alle komplexen Nullstellen rationaler Polynome (rationale Wurzeln, quadratische Reste exakt, Rest numerisch per Durand–Kerner). Genutzt in `solutions.ts`: die Gleichungslösung im Rechner ergänzt bei nicht-reellen Lösungen den Abschnitt „Komplexe Lösungen“ (`x^2+1=0`).
+- `matrix.ts` (exakt über ℚ: det, Inverse, Rang, rref, Kern, Potenz, charakteristisches Polynom), `vector.ts` (Skalar-/Kreuzprodukt, Länge, Einheitsvektor, Projektion, Winkel mit exakter Erkennung), `eigen.ts` (Eigenwerte exakt, soweit `complexRoots` es kann; Eigenvektoren exakt für rationale Eigenwerte und alle 2×2, sonst numerisch), `linear.ts` (Auswerter für Ausdrücke: `(1,2,3)`, `\begin{pmatrix}`, `+`, Skalar-/Matrixprodukt, `a\times b`, `A^{-1}`, `A^T`, `A^n`, `|v|`, `\begin{vmatrix}`, `\operatorname{det|inv|tr|rank|rref|transpose|id|dot|cross|norm|unit|proj|angle|eig|eigvec|solve|independent}`). Variablen aus Definitionszeilen (`A=…`, `u=(1,2,3)`, `z=3+4i`) gelten für die folgenden Zeilen.
+- `sequence.ts`: Folgen `a_n=…` und `a_{n+1}=…` mit Anfangswerten (Ordnung ≤ 4): exakte Glieder, geschlossene Form für lineare Rekursionen 1. Ordnung und 2. Ordnung mit rationalen Wurzeln (an den ersten Gliedern nachgerechnet), Typ, Grenzwert (exakt, wo herleitbar; sonst numerisch und als Näherung gekennzeichnet), Monotonie (nur Beobachtung), Summe/Reihe.
+- `extras.ts`: Erkennung und Verteilung. Greift nur, wenn eine Zeile eine Matrix, ein Zahlen-Tupel, eine Vektorfunktion, `i` oder eine Folgenzeile enthält; sonst gilt die bisherige Rechnerlogik (`computeExtras` liefert `null`). Der Parser hat dafür `\vec`/`\mathbf` (transparent), `\overline`/`\bar` (= `conj`) und die Option `vectorOps` (`\times` = `cross`).
+- `miniplot.ts` + `MiniPlot.tsx`: kleine SVG-Zeichnungen (Zahlenebene, Pfeile, Folgenglieder mit Grenzwertlinie) **im Rechner**, nicht im Hauptgraphen.
+
+Grenzen: Matrizen mit Variablen nur für Determinante (bis 4×4) und elementweise Rechnung; Eigen-/Inverse-/Rangberechnung nur für Zahlenmatrizen. Keine komplexen Vektoren/Matrizen. Keine Vektorpfeile oder Folgen im Hauptgraphen. `x^4+1` u. ä.: komplexe Nullstellen nur numerisch.
+
+### 5h. Rechner überarbeitet: Suchbereich, Rechenblatt, Oberfläche (neu, UI ungeprüft)
+
+**Suchbereich (`engine/roots.ts`, `engine/solve.ts`)** – Ursache des Fehlers „bei größerem Bereich keine Lösung“: `scanRoots` tastete nur ein gleichmäßiges Raster (4000 Punkte) ab, so fielen bei großem Bereich dicht beieinander liegende Lösungen heraus (`ln x = x−5`, `x² = ln x + 3`), und ±∞ am Überlauf (`eˣ = 10⁶` bei ±10⁷) galt nicht als Vorzeichenwechsel. Jetzt: `scanGrid` = gleichmäßig **plus** logarithmisch gestaffelt (48 Punkte je Zehnerpotenz ab 1e-6), ±∞ behält sein Vorzeichen, Rauschen unter 1e-6 erzeugt keine Scheinlösungen (`tan x = x` → genau 5 Lösungen in ±10). Ohne Treffer wird der Bereich automatisch je ×10 erweitert (bis ×10⁵, mit Hinweis). Mehr als 40 Lösungen: die 40 nächsten an 0 plus Hinweis; `sin x = 0,5` wird als 2π-periodisch erkannt (`periodOf`). Der Systemlöser bekommt zusätzlich Startwerte ±10^k. Regressionstests in `tests/worksheet.test.ts`.
+
+**Rechenblatt (`analysis/worksheet.ts`)** – der Rechner-Reiter hat jetzt eine **eigene** LaTeX-Eingabe (nicht mehr die Zeilen des Graphen; der Text bleibt per `localStorage` erhalten, steckt aber nicht in der Projektdatei):
+- **Blöcke** durch Leerzeilen; jeder Block bekommt eine Ergebniskarte. Mehrere Gleichungen in einem Block = Gleichungssystem.
+- **Definitionen**: `f(x)=…` (beim ersten Mal) oder `f(x):=…` definiert eine Funktion, `a:=\sqrt{2}` eine exakte Konstante; gelten in allen folgenden Zeilen und Blöcken. Ist `f` schon definiert, ist `f(x)=0` eine **Gleichung** (neu definieren nur mit `:=`).
+- **Ungleichungen** (`<`, `≤`, `>`, `≥`, `≠`, Ketten `1<x<5`) in Intervallschreibweise; exakt für rationale Funktionen, sonst numerisch im Suchbereich (inkl. Definitionsränder), als Näherung gekennzeichnet.
+- Ausdrücke: Vereinfachung, Dezimalwert, Ableitung, Stammfunktion. Zusatztools (5g) laufen weiter, Namen aus früheren Blöcken gelten (`computeExtras(src, prelude)`); eine Konstante allein löst sie nicht aus.
+- Parse-Fehler pro Zeile mit Position (`LineError`), andere Blöcke rechnen weiter. Folgenzeilen (`a_{n+1}=…`) werden nicht vom normalen Parser gelesen.
+- `computeSections` (alt) bleibt für die Tests bestehen; die Oberfläche nutzt `computeWorksheet`.
+
+**Oberfläche** – `CalcView.tsx` (zwei Spalten: Eingabe | Ergebnisse, live mit 250 ms Verzögerung), `CalcInput.tsx` (Bausteinleiste nach Gruppen, `\`-Befehlsvervollständigung mit Tab, Beispiele, „Zeilen aus dem Graphen übernehmen“), `SolveSections.tsx` (Kopierknopf pro Ergebnis, Quellzeile), Hilfen und Beispiele in `editor/calc.ts` (jedes Beispiel ist getestet). Im Rechner-Reiter ist das linke Ausdruckspanel ausgeblendet. Nur per Typcheck geprüft, nicht im Fenster gesehen.
+
 ## 6. Bekannte Probleme und Grenzen
 
 1. **Oberfläche ungeprüft**: React-Komponenten wurden nur mit Ersatz-Typen geprüft. Mit den echten `@types/react` können Typfehler auftreten (Handler sind bewusst mit strukturellen Typen wie `(e: { target: { value: string } })` geschrieben, um das zu vermeiden). Laufzeitverhalten von Pointer-/Wheel-Events, `ResizeObserver`, DPR-Skalierung, Panel-Layout und Slider-Animation ist nie gesehen worden.
@@ -328,7 +358,7 @@ Kanonische Formen: Negation `mul(-1,x)`, Differenz = Summe, Division `pow(x,-1)`
 ```
 npm install
 npm run tauri icon app-icon.png     # einmalig, erzeugt src-tauri/icons
-npm test                            # 143 Tests (Node >= 22.6)
+npm test                            # 172 Tests (Node >= 22.6)
 npm run tauri dev                   # Entwicklung
 npm run tauri build                 # Installer + exe in src-tauri/target/release
 ```
@@ -379,9 +409,9 @@ Neue Logik zuerst als reines Modul + Test; „exakt“ nur mit Beweis; UI-Texte 
 1. ~~Geometrie-Arbeitsbereich~~ – **Kern erledigt** (siehe 5a); die Rückrichtung Geometrie → Ausdrücke ist **erledigt** (5e) und die Richtung Ausdruck → Geometrie ist **erledigt** (5f). Offene Erweiterungen, je nach Wunsch des Nutzers: **Punkt auf Gerade/Kreis** (Parameter, ziehbar; Muster: `onfn`), **Transformationen** (Spiegelung an Gerade/Punkt, Drehung, Verschiebung um Vektor, Streckung), **Tangenten an Kreise**, **Ortslinien**, Textobjekte, Winkel zwischen Geraden, regelmäßige Polygone, Eingabe von Koordinaten/Radius per Tastatur, **weitere Felder an Ausdrücke binden** (Bogenwinkel, Vektoren, Streckungsfaktoren künftiger Transformationen) und **Zahlenobjekte** (benannte Zahlen in der Geometrie wie bei GeoGebra), Flächen unter Funktionen zwischen Punkten (`integralOf`/`areaBetween` aus `analysis/function.ts`), Funktionen anderer Art (implizit/parametrisch) als Schnittpartner.
 2. ~~Persistenz und Projekte~~ – **erledigt** (siehe 5c, Punkt 16). Offen: native Dateidialoge/Dateisystem über Tauri-Plugins (`tauri-plugin-dialog`, `-fs`: Cargo-Abhängigkeiten, `capabilities/default.json`, npm-Pakete; erst nach Rückmeldung zum Download-Verhalten der `.exe` sinnvoll), Drucken, Projektordner/Tags, Autosave-Verlauf (Versionen), Export des Graphen mit wählbarer Größe/Design, Tastenkürzel Strg+S (Export) und Strg+O.
 3. ~~Ausdruckspanel und Editor~~ – **Kern erledigt** (siehe 5d, Punkt 17). Offen: **WYSIWYG-Mathe-Editor** (Entscheidung: offline bündelbare Bibliothek wie MathLive – größere Abhängigkeit, muss in CI gebaut werden – gegen Ausbau des eigenen Editors mit Klammer-Paarung/Syntaxfärbung auf Basis der `ParseError`-Positionen), **Ordner/Gruppen**, **Parse-Cache** (löst zugleich Problem 2), Zeilenverweise, Tastenkürzel für den gesamten Editor.
-4. **Zusatztools** (Auftrag Punkt 9 der Tools): komplexe Zahlen (`i`, Ebene, Arithmetik, Transformationen; AST/Evaluator brauchen einen komplexen Pfad), Vektoren (`\vec`, Summe, Skalar-/Kreuzprodukt, Zerlegung), Folgen (explizit, rekursiv, arithmetisch/geometrisch, Konvergenzdarstellung), Matrizen (Rechnen, Determinante, Inverse, Eigenwerte – `matrix`-Knoten und Parser existieren schon).
+4. ~~Zusatztools~~ – **Logik erledigt und getestet** (siehe 5g), Anzeige im Rechner **ungeprüft**: komplexe Zahlen, Vektoren, Matrizen (inkl. Eigenwerte), Folgen. Offen: Darstellung im **Hauptgraphen** (Vektorpfeile, Zahlenebene, Folgenglieder als Punkte; bisher nur kleine SVG-Zeichnungen im Rechner), komplexe Vektoren/Matrizen, komplexe Gleichungen mit `i` in den Koeffizienten, exakte komplexe Nullstellen für Grad ≥ 3/4, Binet-Formel mit irrationalen Wurzeln, Komplexe Funktionen (`\arcsin` usw.), komplexe Transformationen als Geometrie.
 5. **UI-Feinschliff**: Hell/Dunkel-Umschalter, Tastenkürzel (Strg+Z/Y, Strg+S …) plus eigene Dokumentation `SHORTCUTS.md`, Kontextmenüs, anpassbares Layout, Panelbreiten.
 6. **Qualitätssicherung**: Fuzz-Tests ins Repo (`tests/fuzz.test.ts`: Parser mit Zufallsstrings, Ausdrucksgenerator mit Druck-/Vereinfachungs-/Ableitungsvergleich, Zufallskurven zeichnen); README bei jedem Schritt pflegen; Bundle-Identifier und Fenstertitel festlegen; ggf. Code-Signierung.
 7. **Mathematische Lücken** (je nach Bedarf, siehe Abschnitt 6): Analyse für parametrische/polare/implizite Kurven; Stammfunktionen für Produkte verschiedener Winkel und hyperbolische Potenzen; Quartiken durch Faktorisierung über ℚ in Quadratiken; exakte Schnittpunkte für weitere Systeme (Resultanten); isolierte Punkte bei impliziten Kurven; Grenzwerte als Graph-Objekte.
 
-**Erste Handlung in der neuen Konversation**: Projektdateien einlesen, `npm test` (143 grün) und beide Typchecks ausführen, dann die Rückmeldung des Nutzers zu den zuletzt gelieferten, noch ungeprüften Teilen einholen bzw. einarbeiten: Funktionsanbindung der Geometrie (Abschnitt 5a), Ausdruckseditor (5d), Projektleiste/Autosave/Export (5c; besonders: erscheint beim Export ein Speichern-Dialog oder landet die Datei im Download-Ordner, funktioniert Kopieren/Einfügen, bleiben Projekte nach Neustart der `.exe` erhalten?). Außerdem die Rückrichtung Geometrie → Ausdrücke (5e): Werte erscheinen unter dem Editor („Aus der Geometrie“), Umbenennen über ✎ in der Objektliste. Wenn nichts Rotes gemeldet ist, je nach Wunsch des Nutzers fortfahren (Slider als Geometrie-Eingaben, Parse-Cache/Ordner, WYSIWYG-Entscheidung).
+**Erste Handlung in der neuen Konversation**: Projektdateien einlesen, `npm test` (172 grün) und beide Typchecks ausführen, dann die Rückmeldung des Nutzers zu den zuletzt gelieferten, noch ungeprüften Teilen einholen bzw. einarbeiten: Funktionsanbindung der Geometrie (Abschnitt 5a), Ausdruckseditor (5d), Projektleiste/Autosave/Export (5c; besonders: erscheint beim Export ein Speichern-Dialog oder landet die Datei im Download-Ordner, funktioniert Kopieren/Einfügen, bleiben Projekte nach Neustart der `.exe` erhalten?). Außerdem die Rückrichtung Geometrie → Ausdrücke (5e): Werte erscheinen unter dem Editor („Aus der Geometrie“), Umbenennen über ✎ in der Objektliste. Neu und noch nicht im Fenster gesehen: die Zusatztools im Rechner-Reiter (5g) – Beispiele zum Ausprobieren: `z=3+4i` + `z^2`, `\\operatorname{roots}(8,3)`, `A=\\begin{pmatrix}2&1\\\\1&2\\end{pmatrix}` + `\\operatorname{eigvec}(A)`, `a_{n+1}=2a_n+1` + `a_1=3`, `x^2+1=0`. Wenn nichts Rotes gemeldet ist, je nach Wunsch des Nutzers fortfahren (Slider als Geometrie-Eingaben, Parse-Cache/Ordner, WYSIWYG-Entscheidung).

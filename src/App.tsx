@@ -18,6 +18,7 @@ import {
   serializeProject, latexDocument, isDefaultView, emptyData,
 } from "./project/format.ts";
 import { ProjectStore, MemoryKV, browserKV } from "./project/store.ts";
+import { loadCalcText, saveCalcText } from "./editor/calc.ts";
 import { downloadBlob, downloadText, copyText, copyImage, pickTextFile, safeFileName } from "./project/files.ts";
 
 const START = [
@@ -57,6 +58,10 @@ export default function App() {
   // Quelltext für Auswertung und Rechner: ausgeblendete Zeilen sind leer, damit die Zeilennummern stimmen
   const src = useMemo(() => sourceOf(rows), [rows]);
   const [tab, setTab] = useState<"graph" | "calc">("graph");
+  // Rechner: eigene LaTeX-Eingabe, unabhängig vom Ausdruckspanel des Graphen; bleibt über Reiterwechsel und Neustart erhalten
+  const calcKV = useMemo(() => browserKV(), []);
+  const [calcText, setCalcText] = useState<string>(() => loadCalcText(browserKV()));
+  useEffect(() => saveCalcText(calcKV, calcText), [calcKV, calcText]);
   // Geometrie (im Graphen gezeichnet, Liste im linken Panel): Konstruktion samt Verlauf und Auswahl liegen hier,
   // damit sie beim Reiterwechsel erhalten bleiben
   const [geo, setGeo] = useState<History>(() => initHistory(initial.data.geo));
@@ -319,6 +324,7 @@ export default function App() {
 
   return (
     <div className="app">
+      {tab === "graph" && (
       <aside className="panel">
         <ExprEditor hist={rowsHist} setHist={setRowsHist} lines={model.lines} onAddSliders={addSliders} />
         {(Object.keys(resolved.used).length > 0 || resolved.circular) && (
@@ -357,6 +363,7 @@ export default function App() {
           <GeoList history={geo} setHistory={setGeo} vals={geoVals} scope={model0.params} selected={geoSel} setSelected={setGeoSel} />
         )}
       </aside>
+      )}
       <main className="main">
         <div className="tabs">
           <button className={tab === "graph" ? "on" : ""} onClick={() => setTab("graph")}>Graph</button>
@@ -374,7 +381,7 @@ export default function App() {
         {tab === "graph" ? (
           <GraphWorkspace items={model.items} lines={model.lines} onAddLine={addLine} geo={geoBinding} restore={restore} onViewState={onViewState} exporter={exporter} />
         ) : (
-          <CalcView src={src} />
+          <CalcView text={calcText} setText={setCalcText} graphSrc={src} />
         )}
       </main>
     </div>

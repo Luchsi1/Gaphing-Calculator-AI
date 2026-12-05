@@ -10,6 +10,8 @@ export { ParseError };
 export interface ParseOptions {
   /** Namen benutzerdefinierter Funktionen, damit f(x) als Aufruf (statt f·(x)) gelesen wird. */
   functions?: Iterable<string>;
+  /** Vektorrechnung: `\\times` wird zum Kreuzprodukt `cross(a, b)` statt zur Multiplikation. */
+  vectorOps?: boolean;
 }
 
 const FUNCS = new Set([
@@ -19,8 +21,10 @@ const FUNCS = new Set([
 const INVERSE: Record<string, string> = { sin: "arcsin", cos: "arccos", tan: "arctan" };
 const STARTERS = new Set([
   "frac", "dfrac", "tfrac", "sqrt", "left", "sum", "prod", "int", "lim", "lfloor", "lceil",
-  "begin", "operatorname", "mathrm", "infty",
+  "begin", "operatorname", "mathrm", "infty", "vec", "mathbf", "boldsymbol", "overrightarrow", "overline", "bar",
 ]);
+/** Schreibweisen, die nur den Namen auszeichnen (\\vec{u} ist der Vektor u). */
+const NAME_WRAPPERS = new Set(["vec", "mathbf", "boldsymbol", "overrightarrow"]);
 const REL_OPS = new Map<string, string>([["=", "="], ["<", "<"], [">", ">"]]);
 const REL_CMDS = new Map<string, string>([
   ["leq", "<="], ["le", "<="], ["geq", ">="], ["ge", ">="], ["neq", "!="], ["ne", "!="],
@@ -32,6 +36,7 @@ const NAMED_FN: Record<string, string> = { sgn: "sign", sign: "sign", floor: "fl
 
 export function parse(src: string, opts: ParseOptions = {}): Expr {
   const p = new Parser(tokenize(src), new Set(opts.functions ?? []));
+  p.vectorOps = opts.vectorOps === true;
   return p.parseAll();
 }
 
@@ -49,6 +54,7 @@ class Parser {
   fns: Set<string>;
   absDepth = 0;
   intDepth = 0;
+  vectorOps = false;
 
   constructor(toks: Token[], fns: Set<string>) {
     this.toks = toks;
@@ -181,10 +187,14 @@ class Parser {
   }
 
   parseTerm(): Expr {
-    const args: Expr[] = [this.parseUnary()];
+    let args: Expr[] = [this.parseUnary()];
     for (;;) {
       const t = this.peek();
-      if ((t.k === "cmd" && (t.s === "cdot" || t.s === "times")) || (t.k === "op" && t.s === "*")) {
+      if (this.vectorOps && t.k === "cmd" && t.s === "times") {
+        this.next();
+        const left = args.length === 1 ? args[0] : mul(...args);
+        args = [fn("cross", left, this.parseUnary())];
+      } else if ((t.k === "cmd" && (t.s === "cdot" || t.s === "times")) || (t.k === "op" && t.s === "*")) {
         this.next();
         args.push(this.parseUnary());
       } else if ((t.k === "cmd" && t.s === "div") || (t.k === "op" && t.s === "/")) {
@@ -428,6 +438,14 @@ class Parser {
 
   parseCmdPrimary(t: Token): Expr {
     const c = t.s;
+    if (NAME_WRAPPERS.has(c)) {
+      this.next();
+      return this.parseArg();
+    }
+    if (c === "overline" || c === "bar") {
+      this.next();
+      return fn("conj", this.parseArg());
+    }
     if (GREEK.has(c) || c === "infty") {
       const name = c === "infty" ? "infty" : this.readName();
       if (c === "infty") this.next();

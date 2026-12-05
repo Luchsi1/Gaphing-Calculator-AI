@@ -86,14 +86,67 @@ export function solveEquation(lhs: Expr, rhs: Expr, v: string, ctx: Context = {}
     };
   }
   const f = compile(g, [v], ctx);
-  const roots = scanRoots((x) => f(x), range[0], range[1]);
+  let [lo, hi] = range;
+  let roots = scanRoots((x) => f(x), lo, hi);
+  // keine Lösung im gewählten Bereich: Suchbereich schrittweise (je ×10) erweitern
+  let widened = 0;
+  while (roots.length === 0 && widened < 5) {
+    const c = (lo + hi) / 2;
+    const h = ((hi - lo) / 2) * 10;
+    lo = c - h;
+    hi = c + h;
+    widened++;
+    roots = scanRoots((x) => f(x), lo, hi);
+  }
+  const total = roots.length;
+  const shown = roots.length > MAX_NUMERIC_SOLUTIONS
+    ? roots.slice().sort((p, q) => Math.abs(p) - Math.abs(q) || p - q).slice(0, MAX_NUMERIC_SOLUTIONS).sort((p, q) => p - q)
+    : roots;
+  const notes: string[] = [];
+  const fmtB = (x: number): string => String(Number(x.toPrecision(6)));
+  if (widened > 0 && total > 0) notes.push(`Im Bereich [${fmtB(range[0])}, ${fmtB(range[1])}] gab es keine Lösung; die Suche wurde automatisch auf [${fmtB(lo)}, ${fmtB(hi)}] erweitert`);
+  else if (total === 0) notes.push(`Keine Lösung im durchsuchten Bereich [${fmtB(lo)}, ${fmtB(hi)}] gefunden (bis ×10⁵ erweitert) – es kann dennoch Lösungen außerhalb geben`);
+  else notes.push(`Numerische Suche im Bereich [${fmtB(lo)}, ${fmtB(hi)}]; weitere Lösungen außerhalb sind möglich`);
+  if (total > shown.length) notes.push(`${total} Lösungen gefunden – angezeigt werden die ${shown.length} nächsten an 0`);
+  const P = total >= 4 ? periodOf(f) : null;
+  if (P) notes.push(`Die Gleichung ist ${P.label}-periodisch: mit jeder Lösung x ist auch x + k·${P.label} (k ganzzahlig) eine Lösung`);
   return {
     all: false,
-    solutions: roots.map((x) => ({ value: x, expr: exactRoot(g, v, x), mult: 1 })),
+    solutions: shown.map((x) => ({ value: x, expr: exactRoot(g, v, x), mult: 1 })),
     exact: false,
     method: "numeric",
-    note: `Numerische Suche im Bereich [${range[0]}, ${range[1]}]; weitere Lösungen außerhalb sind möglich`,
+    note: notes.join(". "),
   };
+}
+
+const MAX_NUMERIC_SOLUTIONS = 40;
+
+/** Kleinste „natürliche“ Periode (π/2, π, 2π, 4π, 1, 2, 4, 5, 10), wenn f sie auf Stichproben erfüllt. */
+function periodOf(f: (x: number) => number): { value: number; label: string } | null {
+  const cands: [number, string][] = [
+    [Math.PI / 2, "π/2"], [Math.PI, "π"], [2 * Math.PI, "2π"], [4 * Math.PI, "4π"],
+    [1, "1"], [2, "2"], [4, "4"], [5, "5"], [10, "10"],
+  ];
+  const xs = Array.from({ length: 24 }, (_, i) => -7.3 + i * 0.61);
+  for (const [p, label] of cands) {
+    let ok = 0;
+    let n = 0;
+    for (const x of xs) {
+      let a: number;
+      let b: number;
+      try {
+        a = f(x);
+        b = f(x + p);
+      } catch {
+        continue;
+      }
+      if (!Number.isFinite(a) || !Number.isFinite(b)) continue;
+      n++;
+      if (Math.abs(a - b) <= 1e-9 * (1 + Math.abs(a))) ok++;
+    }
+    if (n >= 12 && ok === n) return { value: p, label };
+  }
+  return null;
 }
 
 // ---------- Gleichungssysteme ----------
@@ -308,16 +361,31 @@ export function solveSystem(
     );
   const norm = (v: number[]): number => Math.max(...v.map(Math.abs));
   const per = n === 1 ? 41 : n === 2 ? 17 : 7;
+  // Startwerte je Variable: gleichmäßig im Bereich plus (bei großem Bereich) je Zehnerpotenz ±10^k, damit weit entfernte Lösungen erreichbar bleiben
+  const starts: number[][] = ranges.map(([a, b]) => {
+    const pts = Array.from({ length: per }, (_, i) => a + ((b - a) * (i + 0.5)) / per);
+    const top = Math.max(Math.abs(a), Math.abs(b));
+    if (n <= 2 && top > 10) {
+      for (let k = -1; Math.pow(10, k) <= top; k += n === 1 ? 0.5 : 1) {
+        for (const sgn of [1, -1]) {
+          const x = sgn * Math.pow(10, k);
+          if (x >= a && x <= b) pts.push(x);
+        }
+      }
+    }
+    return pts;
+  });
+  const limit = Math.max(1e6, 10 * Math.max(...ranges.map(([a, b]) => Math.max(Math.abs(a), Math.abs(b)))));
   const found: number[][] = [];
   const idx = new Array<number>(n).fill(0);
-  const total = Math.pow(per, n);
+  const total = starts.reduce((t, st) => t * st.length, 1);
   for (let s = 0; s < total; s++) {
     let t = s;
     for (let k = 0; k < n; k++) {
-      idx[k] = t % per;
-      t = Math.floor(t / per);
+      idx[k] = t % starts[k].length;
+      t = Math.floor(t / starts[k].length);
     }
-    let p = idx.map((i, k) => ranges[k][0] + ((ranges[k][1] - ranges[k][0]) * (i + 0.5)) / per);
+    let p = idx.map((i, k) => starts[k][i]);
     let fp = evalF(p);
     if (!fp.every(Number.isFinite)) continue;
     for (let it = 0; it < 60 && norm(fp) > 1e-13; it++) {
@@ -337,7 +405,7 @@ export function solveSystem(
       p = next;
       fp = fn2;
     }
-    if (norm(fp) < 1e-9 && p.every((x) => Math.abs(x) < 1e6)) {
+    if (norm(fp) < 1e-9 && p.every((x) => Math.abs(x) < limit)) {
       if (!found.some((q) => q.every((x, i) => Math.abs(x - p[i]) <= 1e-6 * (1 + Math.abs(x))))) found.push(p);
     }
   }
