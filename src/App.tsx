@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import GraphWorkspace from "./GraphWorkspace.tsx";
 import CalcView from "./CalcView.tsx";
-import GeoList from "./GeoList.tsx";
 import SliderRow from "./SliderRow.tsx";
 import ProjectBar, { type SaveState } from "./ProjectBar.tsx";
 import ExprEditor from "./ExprEditor.tsx";
@@ -62,7 +61,7 @@ export default function App() {
   const calcKV = useMemo(() => browserKV(), []);
   const [calcText, setCalcText] = useState<string>(() => loadCalcText(browserKV()));
   useEffect(() => saveCalcText(calcKV, calcText), [calcKV, calcText]);
-  // Geometrie (im Graphen gezeichnet, Liste im linken Panel): Konstruktion samt Verlauf und Auswahl liegen hier,
+  // Geometrie (im Graphen gezeichnet, Werkzeuge und Objektliste im Geometrie-Panel der rechten Seitenleiste): Konstruktion samt Verlauf und Auswahl liegen hier,
   // damit sie beim Reiterwechsel erhalten bleiben
   const [geo, setGeo] = useState<History>(() => initHistory(initial.data.geo));
   const [geoSel, setGeoSel] = useState<string[]>([]);
@@ -302,6 +301,25 @@ export default function App() {
     return out;
   }
 
+  // Tastenkürzel: Strg+S speichert die Projektdatei, Strg+O öffnet eine
+  const actionsRef = useRef(actions);
+  actionsRef.current = actions;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+      const k = e.key.toLowerCase();
+      if (k === "s") {
+        e.preventDefault();
+        actionsRef.current.exportJson();
+      } else if (k === "o") {
+        e.preventDefault();
+        actionsRef.current.importFile();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   function importText(text: string, fallbackName: string): void {
     const r = parseProject(text);
     if (!r.ok) return say(`Import fehlgeschlagen: ${r.error}`, true);
@@ -359,9 +377,6 @@ export default function App() {
             />
           ))}
         </div>
-        {(geo.present.objects.length > 0 || tab === "graph") && (
-          <GeoList history={geo} setHistory={setGeo} vals={geoVals} scope={model0.params} selected={geoSel} setSelected={setGeoSel} />
-        )}
       </aside>
       )}
       <main className="main">

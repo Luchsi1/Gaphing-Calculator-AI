@@ -60,8 +60,13 @@ Tests: `npm test` (laufen auch vor jedem Windows-Build; schlägt ein Test fehl, 
 - Im Integral beendet `d` + Variable den Integranden (`\int_0^1 x^2\,dx`).
 - `e`, `\pi`, `\tau`, `\infty` sind Konstanten.
 
+## Seitenleiste rechts (`src/dock`)
+Rechts neben dem Graphen steht eine Seitenleiste aus **Kacheln**. Jede Kachel zeigt ein Panel (derzeit **Analyse** und **Geometrie**); ein Klick auf den Titel der Kachel öffnet ein Popup, in dem man das Panel wählt (ist es schon in einer anderen Kachel, tauschen beide). Mit ＋ kommt eine zweite Kachel darunter dazu, ✕ schließt sie, ▸ klappt die Seitenleiste ein (dann bleibt rechts eine schmale Leiste mit einem Knopf je Panel). Die Breite lässt sich am linken Rand ziehen. Die Anordnung wird gespeichert.
+
+Neue Panels: in `GraphWorkspace.tsx` einen Eintrag `{ id, title, render }` zur Liste `panels` (und die Kennung zu `panelIds`) hinzufügen – mehr ist nicht nötig.
+
 ## Geometrie (`src/geometry`, im Graphen)
-Die Geometrie-Werkzeuge liegen direkt über dem Graphen und zeichnen in dasselbe Koordinatensystem wie die Funktionen; die Objektliste steht im linken Panel. Dynamische Konstruktionen wie in GeoGebra. Freie Punkte lassen sich mit „Bewegen“ ziehen; alle davon abhängigen Objekte folgen.
+Die Geometrie zeichnet in dasselbe Koordinatensystem wie die Funktionen. Werkzeuge, Rückgängig/Wiederholen, Magnet und die Objektliste stehen im **Geometrie-Panel der Seitenleiste rechts** (siehe unten). Das Werkzeug gilt nur, solange dieses Panel sichtbar ist; Esc beendet es. Dynamische Konstruktionen wie in GeoGebra. Freie Punkte lassen sich mit „Bewegen“ ziehen; alle davon abhängigen Objekte folgen.
 
 - **Zeichnen**: Punkt, Gerade, Strecke, Strahl, Vektor, Kreis (Mittelpunkt + Punkt oder Radius), Bogen, Polygon.
 - **Konstruieren**: Mittelpunkt, Schnittpunkt (Gerade/Strecke/Strahl/Kreis/Bogen, mehrfach → Index), Senkrechte, Parallele, Mittelsenkrechte, Winkelhalbierende.
@@ -75,7 +80,7 @@ Die Geometrie-Werkzeuge liegen direkt über dem Graphen und zeichnen in dasselbe
 Links stehen deine Ausdrücke als Zeilenliste. Jede Zeile hat ein Eingabefeld (LaTeX), darunter die gerenderte Vorschau oder die Fehlermeldung, eine Farbe, einen Griff zum Umsortieren und Knöpfe für Ausblenden, Notiz, Duplizieren und Löschen.
 
 - **Enter** legt eine neue Zeile an, **Rückschritt in leerer Zeile** löscht sie, **↑/↓** wechseln die Zeile, **Alt+↑/↓** verschieben sie; Ziehen am Griff (⋮⋮) sortiert um.
-- **Strg+Z / Strg+Y** machen Änderungen an den Ausdrücken rückgängig; schnelles Tippen zählt als ein Schritt.
+- **Strg+Z / Strg+Y** machen Änderungen an den Ausdrücken rückgängig; schnelles Tippen zählt als ein Schritt. **Strg+S** speichert die Projektdatei, **Strg+O** öffnet eine. Alle Kürzel: `SHORTCUTS.md`. Der Knopf „System/Hell/Dunkel“ in der Kopfleiste wechselt die Darstellung.
 - **Vervollständigung:** Tippe `\si` und wähle mit Pfeiltasten und Tab/Enter, z. B. `\sin()` oder `\frac{}{}` mit Cursor an der richtigen Stelle.
 - **Bausteinleiste** über der Liste (Bruch, Wurzel, Potenz, π, sin, ∫, …) fügt an der Cursorposition ein; eine Markierung wandert dabei in die erste Klammer.
 - **Quelltext** schaltet auf ein Textfeld für alle Zeilen um (praktisch zum Einfügen vieler Zeilen).

@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { ProjectMeta } from "./project/store.ts";
+import { type ThemeMode, nextThemeMode, setThemeMode, useThemeMode } from "./theme.ts";
+
+const THEME_LABEL: Record<ThemeMode, string> = { system: "◐ System", light: "☀ Hell", dark: "☾ Dunkel" };
 
 export interface SaveState {
   status: "saved" | "pending" | "error";
@@ -73,6 +76,7 @@ export default function ProjectBar({ name, currentId, list, saveState, actions, 
       <span className="hint">{saveState.time ? `Gespeichert ${saveState.time}` : "Gespeichert"}</span>
     );
 
+  const theme = useThemeMode();
   return (
     <div className="projectbar">
       <input
@@ -85,6 +89,7 @@ export default function ProjectBar({ name, currentId, list, saveState, actions, 
       {status}
       <button className={menu === "projects" ? "on" : ""} onClick={() => setMenu(menu === "projects" ? null : "projects")}>Projekte ▾</button>
       <button className={menu === "export" ? "on" : ""} onClick={() => setMenu(menu === "export" ? null : "export")}>Export ▾</button>
+      <button className="theme-btn" title="Darstellung wechseln: System, Hell, Dunkel" onClick={() => setThemeMode(nextThemeMode(theme))}>{THEME_LABEL[theme]}</button>
       {notice && <span className={notice.error ? "error" : "hint"}>{notice.text}</span>}
       {menu && <div className="menu-backdrop" onClick={() => setMenu(null)} />}
       {menu === "projects" && (

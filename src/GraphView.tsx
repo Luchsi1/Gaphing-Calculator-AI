@@ -14,6 +14,8 @@ import type { ViewState } from "./project/format.ts";
 import { SvgContext } from "./project/svg.ts";
 import { type Tool, type PickResult, TOOLS, applyPick } from "./geometry/tools.ts";
 import { placePoint } from "./geometry/snap.ts";
+import type { GeoUi } from "./geoUi.ts";
+import { useDark } from "./theme.ts";
 import { type DrawnItem, type GridOptions, LIGHT, DARK, drawBackground, drawItems, drawMarker, type Theme } from "./graph/draw.ts";
 
 interface Hover {
@@ -53,7 +55,7 @@ export interface HoverMarker {
   color: string;
 }
 
-/** Anbindung der Geometrie: Konstruktion, Auswertung und Auswahl liegen in App (Liste im linken Panel). */
+/** Anbindung der Geometrie: Konstruktion, Auswertung und Auswahl liegen in App (Objektliste im Geometrie-Panel der Seitenleiste). */
 export interface GeoBinding {
   history: History;
   setHistory: (f: (h: History) => History) => void;
@@ -66,8 +68,6 @@ export interface GeoBinding {
   setSelected: (s: string[] | ((p: string[]) => string[])) => void;
 }
 
-const GROUPS: ("Zeichnen" | "Konstruieren" | "Messen")[] = ["Zeichnen", "Konstruieren", "Messen"];
-const TOOL_IDS = Object.keys(TOOLS) as Tool[];
 /** Werkzeuge, die auch Funktionsgraphen als Klickziel annehmen */
 const FN_TOOLS = new Set<Tool>(["pointonfn", "intersect", "tangent", "normal"]);
 
@@ -82,6 +82,8 @@ export interface GraphExporter {
 interface Props {
   items: PlotItem[];
   geo?: GeoBinding;
+  /** Werkzeug und Optionen der Geometrie (Bedienung im Geometrie-Panel der Seitenleiste) */
+  geoUi: GeoUi;
   /** Ansicht aus einem Projekt wiederherstellen (bei neuer `id`; ohne `state`: Standardansicht) */
   restore?: { id: number; state: ViewState | null };
   /** meldet geänderte Ansicht (verzögert) zum Speichern */
@@ -97,12 +99,12 @@ interface Props {
   picking?: boolean;
 }
 
-export default function GraphView({ items, geo, restore, onViewState, exporter, markers, onRange, onPick, picking }: Props) {
+export default function GraphView({ items, geo, geoUi, restore, onViewState, exporter, markers, onRange, onPick, picking }: Props) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [view, setView] = useState<View>(() => defaultView());
-  const [dark, setDark] = useState<boolean>(() => window.matchMedia("(prefers-color-scheme: dark)").matches);
+  const dark = useDark();
   const [showGrid, setShowGrid] = useState<boolean>(true);
   const [gridX, setGridX] = useState<string>("");
   const [gridY, setGridY] = useState<string>("");
@@ -145,12 +147,9 @@ export default function GraphView({ items, geo, restore, onViewState, exporter, 
   pickingRef.current = !!picking;
 
   // Geometrie-Werkzeug und -Auswahl
-  const [tool, setTool] = useState<Tool>("move");
-  const [picks, setPicks] = useState<string[]>([]);
-  const [snapOn, setSnapOn] = useState<boolean>(true);
-  const [showLabels, setShowLabels] = useState<boolean>(true);
-  const [radiusText, setRadiusText] = useState<string>("2");
-  const [message, setMessage] = useState<string>("");
+  const { tool, picks, snapOn, showLabels, radiusText, message } = geoUi;
+  const uiRef = useRef(geoUi);
+  uiRef.current = geoUi;
   const selectedRef = useRef<string[]>(geo ? geo.selected : []);
   selectedRef.current = geo ? geo.selected : [];
   const geoRef = useRef(geo);
@@ -167,11 +166,11 @@ export default function GraphView({ items, geo, restore, onViewState, exporter, 
   radiusRef.current = radiusText;
   const geoOn = !!geo && view.xScale === "linear" && view.yScale === "linear";
 
-  const chooseTool = (t: Tool): void => {
-    setTool(t);
-    setPicks([]);
-    setMessage("");
-  };
+  // dem Geometrie-Panel melden, ob die Geometrie bei den aktuellen Achsen möglich ist
+  const linearAxes = view.xScale === "linear" && view.yScale === "linear";
+  useEffect(() => {
+    uiRef.current.setAvailable(linearAxes);
+  }, [linearAxes]);
 
   useEffect(() => {
     if (canvasRef.current) canvasRef.current.style.cursor = picking ? "copy" : "crosshair";
@@ -182,14 +181,6 @@ export default function GraphView({ items, geo, restore, onViewState, exporter, 
     const t = setTimeout(() => onRangeRef.current?.(ranges(view)), 150);
     return () => clearTimeout(t);
   }, [view]);
-
-  // Hell/Dunkel folgt dem System
-  useEffect(() => {
-    const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const on = (e: MediaQueryListEvent): void => setDark(e.matches);
-    mq.addEventListener("change", on);
-    return () => mq.removeEventListener("change", on);
-  }, []);
 
   // Größe der Zeichenfläche
   useEffect(() => {
@@ -266,13 +257,13 @@ export default function GraphView({ items, geo, restore, onViewState, exporter, 
       if (!res) res = applyPick(cc, t, picks0, { type: "empty", x: at.x, y: at.y }, opts);
       if (res.message && fnMessage) res = { ...res, message: fnMessage };
       if (res.message) {
-        setMessage(res.message);
+        uiRef.current.setMessage(res.message);
         return;
       }
-      setMessage("");
+      uiRef.current.setMessage("");
       const next = res.c;
       if (next !== cc) g.setHistory((h) => commitHistory(h, next));
-      setPicks(res.picks);
+      uiRef.current.setPicks(res.picks);
       g.setSelected(res.picks.length === 0 ? res.created : []);
     };
 
@@ -384,9 +375,7 @@ export default function GraphView({ items, geo, restore, onViewState, exporter, 
         return;
       }
       if (g && e.key === "Escape") {
-        setPicks([]);
-        setMessage("");
-        setTool("move");
+        uiRef.current.reset();
         g.setSelected([]);
         e.preventDefault();
         return;
@@ -395,7 +384,7 @@ export default function GraphView({ items, geo, restore, onViewState, exporter, 
         const ids = selectedRef.current;
         if (ids.length) g.setHistory((h) => commitHistory(h, ids.reduce((acc, id) => (find(acc, id) ? removeObject(acc, id) : acc), h.present)));
         g.setSelected([]);
-        setPicks([]);
+        uiRef.current.setPicks([]);
         e.preventDefault();
         return;
       }
@@ -581,34 +570,6 @@ export default function GraphView({ items, geo, restore, onViewState, exporter, 
         <label>Raster x <input className="num" placeholder="auto" value={gridX} onChange={(e: { target: { value: string } }) => setGridX(e.target.value)} /></label>
         <label>y <input className="num" placeholder="auto" value={gridY} onChange={(e: { target: { value: string } }) => setGridY(e.target.value)} /></label>
       </div>
-      {geo && (
-        <>
-          <div className="toolbar tools">
-            {GROUPS.map((g) => (
-              <span className="toolgroup" key={g}>
-                <b>{g}</b>
-                {TOOL_IDS.filter((t) => TOOLS[t].group === g).map((t) => (
-                  <button key={t} className={tool === t ? "tool-btn on" : "tool-btn"} onClick={() => chooseTool(t)} title={TOOLS[t].hint}>
-                    {TOOLS[t].label}
-                  </button>
-                ))}
-              </span>
-            ))}
-          </div>
-          <div className="toolbar">
-            <button onClick={() => geo.setHistory(undo)} disabled={!geo.history.past.length} title="Rückgängig (Strg+Z)">Rückgängig</button>
-            <button onClick={() => geo.setHistory(redo)} disabled={!geo.history.future.length} title="Wiederholen (Strg+Y)">Wiederholen</button>
-            <label title="Punkte rasten nahe an Rasterlinien ein (Alt gedrückt halten: nie einrasten)"><input type="checkbox" checked={snapOn} onChange={(e: { target: { checked: boolean } }) => setSnapOn(e.target.checked)} /> Magnet</label>
-            <label><input type="checkbox" checked={showLabels} onChange={(e: { target: { checked: boolean } }) => setShowLabels(e.target.checked)} /> Beschriftung</label>
-            {tool === "circler" && (
-              <label>
-                Radius <input className="num" title="Zahl oder Ausdruck mit Slidern, z. B. a+1" value={radiusText} onChange={(e: { target: { value: string } }) => setRadiusText(e.target.value)} />
-              </label>
-            )}
-            {!geoOn && <span className="note">Geometrie braucht lineare Achsen (x log / y log ausschalten).</span>}
-          </div>
-        </>
-      )}
       <div className="toolbar">
         {RANGE_KEYS.map(({ key, label }) => (
           <label key={key}>
@@ -634,7 +595,7 @@ export default function GraphView({ items, geo, restore, onViewState, exporter, 
           <span className="error">{message}</span>
         ) : geoOn && tool !== "move" ? (
           <span>
-            {TOOLS[tool].hint}
+            <b>{TOOLS[tool].label}:</b> {TOOLS[tool].hint} (Esc beendet)
             {picks.length > 0 && geo ? ` Gewählt: ${picks.map((id) => (id.startsWith("fn:") ? id.slice(3) : find(geo.history.present, id)?.name ?? "?")).join(", ")}.` : ""}
             {hover ? ` (x = ${formatCoord(xFromPx(view, hover.px))}, y = ${formatCoord(yFromPxSafe(view, hover))})` : ""}
           </span>

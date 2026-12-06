@@ -1,7 +1,12 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import GraphView, { type HoverMarker, type GeoBinding, type GraphExporter } from "./GraphView.tsx";
 import type { ViewState } from "./project/format.ts";
 import Tex from "./Tex.tsx";
+import Dock, { type DockPanel } from "./dock/Dock.tsx";
+import { useDockLayout } from "./dock/useDockLayout.ts";
+import { isShown } from "./dock/layout.ts";
+import GeometryPanel from "./GeometryPanel.tsx";
+import { useGeoUi } from "./geoUi.ts";
 import type { PlotItem } from "./graph/items.ts";
 import type { LineInfo } from "./graph/model.ts";
 import type { Ranges } from "./graph/viewport.ts";
@@ -58,7 +63,17 @@ export default function GraphWorkspace({ items, lines, onAddLine, geo, restore, 
   const [vis, setVis] = useState<Ranges>({ xMin: -10, xMax: 10, yMin: -7, yMax: 7 });
   const range = useMemo<[number, number]>(() => [vis.xMin, vis.xMax], [vis.xMin, vis.xMax]);
   const [show, setShow] = useState({ roots: true, extrema: true, inflections: false, asymptotes: true, d1: false, d2: false });
-  const [open, setOpen] = useState<boolean>(true);
+  // Seitenleiste rechts: Kacheln mit Panels (Analyse, Geometrie, …); Anordnung wird in der App gespeichert
+  const geoUi = useGeoUi();
+  const panelIds = geo ? ["analysis", "geometry"] : ["analysis"];
+  const dock = useDockLayout("mathe-app:dock:graph", panelIds, "analysis");
+  // Geometrie-Werkzeuge gelten nur, solange das Geometrie-Panel sichtbar ist (sonst würden Klicks im Graphen Objekte anlegen)
+  const geoShown = isShown(dock.layout, "geometry");
+  useEffect(() => {
+    if (!geoShown) geoUi.reset();
+    // nur wenn das Panel sichtbar bzw. unsichtbar wird
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [geoShown]);
   const [tOn, setTOn] = useState<boolean>(false);
   const [tx, setTx] = useState<string>("1");
   const [picking, setPicking] = useState<boolean>(false);
@@ -215,15 +230,8 @@ export default function GraphWorkspace({ items, lines, onAddLine, geo, restore, 
   const flag = (k: keyof typeof show) => (e: { target: { checked: boolean } }) => setShow((s) => ({ ...s, [k]: e.target.checked }));
   const num = (s: string): number | null => (s === "" ? null : Number(s));
 
-  return (
-    <div className="workspace">
-      <div className="graph-col">
-        <GraphView items={allItems} geo={geo} restore={restore} onViewState={onViewState} exporter={exporter} markers={markers} onRange={onRange} onPick={picking ? onPick : undefined} picking={picking} />
-      </div>
-      <button className="panel-toggle" onClick={() => setOpen(!open)}>{open ? "Analyse ▸" : "◂ Analyse"}</button>
-      {open && (
-        <aside className="analysis">
-          <h2>Analyse</h2>
+  const analysisPanel = (): JSX.Element => (
+    <div className="analysis">
           {!item ? (
             <p className="note">Für die Analyse eine Funktion oder Kurve eingeben, z. B. <code>f(x)=x^3-3x</code>.</p>
           ) : (
@@ -370,8 +378,19 @@ export default function GraphWorkspace({ items, lines, onAddLine, geo, restore, 
               </>)}
             </>
           )}
-        </aside>
-      )}
+    </div>
+  );
+
+  const panels: DockPanel[] = [{ id: "analysis", title: "Analyse", render: analysisPanel }];
+  if (geo) panels.push({ id: "geometry", title: "Geometrie", render: () => <GeometryPanel geo={geo} ui={geoUi} /> });
+
+  return (
+    <div className="workspace">
+      <div className="graph-col">
+        <GraphView items={allItems} geo={geo} geoUi={geoUi} restore={restore} onViewState={onViewState} exporter={exporter} markers={markers} onRange={onRange} onPick={picking ? onPick : undefined} picking={picking} />
+      </div>
+      <Dock api={dock} panels={panels} />
     </div>
   );
 }
+
