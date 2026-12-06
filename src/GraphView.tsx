@@ -458,9 +458,9 @@ export default function GraphView({ items, geo, geoUi, restore, onViewState, exp
   /** Hintergrund, Funktionen, Geometrie, Auswahlringe und Beschriftungen – gemeinsam für Bildschirm, PNG und SVG */
   const paintBase = (ctx: CanvasRenderingContext2D, sc: GeoScene | null, theme: Theme): void => {
     drawBackground(ctx, view, theme, grid);
-    drawItems(ctx, view, drawn);
+    drawItems(ctx, view, drawn, theme);
     if (!sc) return;
-    drawItems(ctx, view, sc.items);
+    drawItems(ctx, view, sc.items, theme);
     ctx.lineWidth = 2.5;
     ctx.strokeStyle = "rgba(45,112,179,0.55)";
     for (let i = 0; i < sc.halos.length; i += 2) {

@@ -12,7 +12,7 @@ Parser, AST, Rechenengine, Graph und Geometrie sind eigene Module.
    - **Den Inhalt** des Ordners `mathe-app` (nicht den Ordner selbst) ins Fenster ziehen, sodass `package.json`, `src`, `src-tauri` usw. im Hauptverzeichnis liegen.
    - Versteckte Ordner wie `.github` werden beim Ziehen manchmal nicht mitgenommen. Prüfe nach dem Hochladen, ob `.github/workflows/build-windows.yml` im Repository liegt. Falls nicht: "Add file" → "Create new file", als Namen `.github/workflows/build-windows.yml` eingeben und den Inhalt der Datei einfügen.
    - Unten "Commit changes" klicken (Branch `main`).
-4. Oben auf den Reiter **Actions** wechseln. Der Build "Windows-Build" startet automatisch (oder über "Run workflow"). Der erste Lauf dauert etwa 10–20 Minuten.
+4. Oben auf den Reiter **Actions** wechseln. Der Build "Windows-Build" startet automatisch (oder über "Run workflow"). Der erste Lauf dauert etwa 10–20 Minuten; spätere Läufe sind durch den Rust-Cache deutlich schneller. **Wichtig:** Die Datei `src-tauri/Cargo.lock` gehört ins Repository (mit hochladen/committen) – ohne sie ändern sich die Rust-Abhängigkeiten von Lauf zu Lauf und der Cache greift nicht.
 5. Ist der Lauf grün, den Lauf anklicken und unten bei **Artifacts** herunterladen:
    - `installer-nsis`: Installer (.exe)
    - `portable-exe`: portable `mathe-app.exe`
@@ -59,6 +59,10 @@ Tests: `npm test` (laufen auch vor jedem Windows-Build; schlägt ein Test fehl, 
 - `f(x)=…` ist immer eine Funktionsdefinition. Ein Aufruf `f(3)` wird nur erkannt, wenn `f` als Funktion bekannt ist (`parse(src, {functions:["f"]})`).
 - Im Integral beendet `d` + Variable den Integranden (`\int_0^1 x^2\,dx`).
 - `e`, `\pi`, `\tau`, `\infty` sind Konstanten.
+
+## Vektoren und komplexe Zahlen im Graphen
+- `\vec{v}=(2,3)` zeichnet einen Pfeil vom Ursprung; danach rechnen Zeilen wie `\vec{u}+\vec{v}`, `2\vec{u}` oder `\vec{w}=\vec{u}-\vec{v}` mit den definierten Vektoren (Slider sind erlaubt). 3D-Vektoren werden gespeichert, aber nicht gezeichnet.
+- `z=3+4i`, `w=z^2`, `\overline{z}`, `1+i` erscheinen als beschriftete Punkte in der Zahlenebene (x = Realteil, y = Imaginärteil).
 
 ## Seitenleiste rechts (`src/dock`)
 Rechts neben dem Graphen steht eine Seitenleiste aus **Kacheln**. Jede Kachel zeigt ein Panel (derzeit **Analyse** und **Geometrie**); ein Klick auf den Titel der Kachel öffnet ein Popup, in dem man das Panel wählt (ist es schon in einer anderen Kachel, tauschen beide). Mit ＋ kommt eine zweite Kachel darunter dazu, ✕ schließt sie, ▸ klappt die Seitenleiste ein (dann bleibt rechts eine schmale Leiste mit einem Knopf je Panel). Die Breite lässt sich am linken Rand ziehen. Die Anordnung wird gespeichert.

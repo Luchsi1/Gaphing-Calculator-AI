@@ -5,8 +5,9 @@ import {
 } from "../engine/index.ts";
 import {
   type PlotItem, type ItemKind, explicitItem, parametricItem, polarItem, implicitItem, inequalityItem,
-  inequalityExplicitItem, pointItem,
+  inequalityExplicitItem, pointItem, vectorItem, complexItem,
 } from "./items.ts";
+import { evalExtraLine, newExtraEnv } from "./vecplot.ts";
 
 export const PALETTE = ["#c74440", "#2d70b3", "#388c46", "#6042a6", "#fa7e19", "#0e9aa7"];
 
@@ -188,6 +189,8 @@ export function buildModel(src: string, extraParams: Record<string, number> = {}
 
   const items: PlotItem[] = [];
   const allMissing = new Set<string>();
+  // Vektoren (\vec{v}=…) und komplexe Zahlen (z=3+4i), von oben nach unten gesammelt
+  const extraEnv = newExtraEnv();
 
   const lines: LineInfo[] = parsed.map((p, i) => {
     const color = opts.colors?.[i] ?? PALETTE[i % PALETTE.length];
@@ -220,6 +223,27 @@ export function buildModel(src: string, extraParams: Record<string, number> = {}
     };
 
     try {
+      // ---- Vektoren und komplexe Zahlen ----
+      if (!cond) {
+        const ex = evalExtraLine(raw[i], expr, params, defs, extraEnv);
+        if (ex) {
+          switch (ex.t) {
+            case "vector":
+              items.push(vectorItem(itemBase, ex.x, ex.y, ex.label));
+              return plotted("vector");
+            case "complex":
+              items.push(complexItem(itemBase, ex.re, ex.im, ex.label));
+              return plotted("complex");
+            case "note":
+              return { ...base, kind: "definition", latex, message: ex.message };
+            case "pending":
+              return pending(ex.missing);
+            default:
+              return { ...base, kind: "error", latex, message: ex.message };
+          }
+        }
+      }
+
       // ---- Funktion einer Variablen (explizit) ----
       const explicit = (body: Expr, v: string): LineInfo => {
         const m = missingOf([body], [v]);

@@ -101,7 +101,8 @@ export function appendBlock(text: string, block: string): string {
 }
 
 const KEY = "mathe-app:calc";
-export const CALC_START = "x^2-5x+6=0\n\nf(x)=x^3-3x\nf(2)\n\n\\frac{x-1}{x+2}\\ge 0";
+/** Der Rechner startet leer; Beispiele gibt es über die Beispielknöpfe. */
+export const CALC_START = "";
 
 export function loadCalcText(kv: KV | null): string {
   try {

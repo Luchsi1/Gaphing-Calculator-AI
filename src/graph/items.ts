@@ -10,9 +10,11 @@ export type Shape =
   | { type: "lines"; lines: number[][]; dashed?: boolean }
   | { type: "fillPoly"; polys: number[][] }
   | { type: "fillRects"; rects: number[] }
-  | { type: "points"; pts: number[]; glyph?: Glyph };
+  | { type: "points"; pts: number[]; glyph?: Glyph }
+  | { type: "arrow"; x0: number; y0: number; x1: number; y1: number }
+  | { type: "label"; x: number; y: number; text: string };
 
-export type ItemKind = "explicit" | "parametric" | "polar" | "implicit" | "inequality" | "point";
+export type ItemKind = "explicit" | "parametric" | "polar" | "implicit" | "inequality" | "point" | "vector" | "complex";
 
 export interface ItemBase {
   id: string;
@@ -130,6 +132,36 @@ export function pointItem(b: ItemBase, x: number, y: number): PlotItem {
       const px = xToPx(view, x);
       const py = yToPx(view, y);
       return Number.isFinite(px) && Number.isFinite(py) ? [{ type: "points", pts: [px, py] }] : [];
+    },
+  };
+}
+
+/** Vektor als Pfeil vom Ursprung zur Spitze (x, y), mit Beschriftung an der Spitze. */
+export function vectorItem(b: ItemBase, x: number, y: number, label: string): PlotItem {
+  return {
+    ...b,
+    kind: "vector",
+    draw: (view) => {
+      const x0 = xToPx(view, 0), y0 = yToPx(view, 0), x1 = xToPx(view, x), y1 = yToPx(view, y);
+      if (![x0, y0, x1, y1].every(Number.isFinite)) return [];
+      const shapes: Shape[] = [{ type: "arrow", x0, y0, x1, y1 }];
+      if (label) shapes.push({ type: "label", x: x1, y: y1, text: label });
+      return shapes;
+    },
+  };
+}
+
+/** Komplexe Zahl als Punkt in der Zahlenebene (x = Realteil, y = Imaginärteil), mit Beschriftung. */
+export function complexItem(b: ItemBase, re: number, im: number, label: string): PlotItem {
+  return {
+    ...b,
+    kind: "complex",
+    draw: (view) => {
+      const px = xToPx(view, re), py = yToPx(view, im);
+      if (!Number.isFinite(px) || !Number.isFinite(py)) return [];
+      const shapes: Shape[] = [{ type: "points", pts: [px, py] }];
+      if (label) shapes.push({ type: "label", x: px, y: py, text: label });
+      return shapes;
     },
   };
 }

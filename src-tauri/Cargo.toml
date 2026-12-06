@@ -5,7 +5,8 @@ edition = "2021"
 
 [lib]
 name = "mathe_app_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+# nur Desktop: staticlib/cdylib wären nur für Android/iOS nötig und würden jedes Mal zusätzlich gelinkt
+crate-type = ["rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -13,8 +14,11 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = [] }
 
+# Schnell zu bauen statt maximal klein: Die App hat keinen eigenen Rust-Code, die Oberfläche läuft in der WebView,
+# deshalb bringt LTO kaum Laufzeit und kostet auf dem CI-Rechner Minuten (Rückkehr zum alten Profil: lto = true, codegen-units = 1).
 [profile.release]
 opt-level = "s"
-lto = true
-codegen-units = 1
+lto = false
+codegen-units = 16
+panic = "abort"
 strip = true

@@ -5,9 +5,41 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# Ein neuer Push bricht den noch laufenden Build desselben Zweigs ab (spart Laufzeit).
+concurrency:
+  group: windows-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: 0        # Inkrementelle Builds sind im CI nutzlos und machen den Cache größer
+  CARGO_TERM_COLOR: always
+  CARGO_NET_RETRY: 5
+
 jobs:
+  # Tests und Typprüfung laufen parallel zum Windows-Build, auf dem schnelleren Linux-Rechner.
+  # Schlagen sie fehl, wird der Lauf rot; die Windows-Dateien entstehen trotzdem.
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Abhängigkeiten installieren
+        run: npm install --no-audit --no-fund
+
+      - name: Typprüfung
+        run: npx tsc --noEmit
+
+      - name: Mathe-Engine testen
+        run: npm test
+
   build:
     runs-on: windows-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -17,15 +49,14 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      # Cache für die Rust-Abhängigkeiten; der Schlüssel hängt an src-tauri/Cargo.lock (bitte im Repository lassen!)
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: "./src-tauri -> target"
+          cache-on-failure: true
 
       - name: Abhängigkeiten installieren
-        run: npm install
-
-      - name: Mathe-Engine testen
-        run: npm test
+        run: npm install --no-audit --no-fund
 
       - name: Icons erzeugen
         run: npm run tauri icon app-icon.png
@@ -33,14 +64,17 @@ jobs:
       - name: App bauen
         run: npm run tauri build
 
+      # Installer und .exe sind schon komprimiert: ohne erneutes Zippen geht der Upload schneller
       - name: Installer (NSIS) hochladen
         uses: actions/upload-artifact@v4
         with:
           name: installer-nsis
           path: src-tauri/target/release/bundle/nsis/*.exe
+          compression-level: 0
 
       - name: Portable EXE hochladen
         uses: actions/upload-artifact@v4
         with:
           name: portable-exe
           path: src-tauri/target/release/mathe-app.exe
+          compression-level: 0

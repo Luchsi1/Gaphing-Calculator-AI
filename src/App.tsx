@@ -20,15 +20,6 @@ import { ProjectStore, MemoryKV, browserKV } from "./project/store.ts";
 import { loadCalcText, saveCalcText } from "./editor/calc.ts";
 import { downloadBlob, downloadText, copyText, copyImage, pickTextFile, safeFileName } from "./project/files.ts";
 
-const START = [
-  String.raw`f(x)=x^3-3x`,
-  String.raw`g(x)=x`,
-  String.raw`\frac{1}{x^2-1}`,
-  String.raw`x^2+y^2=4`,
-  String.raw`r=1+\cos(\theta)\left\{0\le\theta\le2\pi\right\}`,
-  String.raw`y<\frac{x}{2}-3`,
-].join("\n");
-
 /** Zuletzt geöffnetes Projekt, sonst das zuletzt geänderte, sonst ein neues Beispielprojekt. */
 function initialProject(store: ProjectStore): Project {
   const last = store.lastId();
@@ -38,7 +29,7 @@ function initialProject(store: ProjectStore): Project {
     const q = store.load(m.id);
     if (q) return q;
   }
-  return newProject("Mein Projekt", { ...emptyData(), rows: rowsFromText(START) });
+  return newProject("Mein Projekt");
 }
 
 const timeNow = (): string => new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", second: "2-digit" });

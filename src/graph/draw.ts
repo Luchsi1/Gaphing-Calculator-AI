@@ -147,7 +147,7 @@ export interface DrawnItem {
 }
 
 /** Zeichnet erst alle Füllungen (halbtransparent), dann Linien, dann Punkte. */
-export function drawItems(ctx: CanvasRenderingContext2D, v: View, items: DrawnItem[]): void {
+export function drawItems(ctx: CanvasRenderingContext2D, v: View, items: DrawnItem[], t?: Theme): void {
   ctx.save();
   ctx.beginPath();
   ctx.rect(0, 0, v.width, v.height);
@@ -181,6 +181,27 @@ export function drawItems(ctx: CanvasRenderingContext2D, v: View, items: DrawnIt
     ctx.strokeStyle = it.color;
     ctx.lineWidth = it.width ?? 2.5;
     for (const s of it.shapes) {
+      if (s.type === "arrow") {
+        // Schaft bis zum Pfeilkopf, Kopf als gefülltes Dreieck (Länge ≤ 12 px, bei kurzen Pfeilen kleiner)
+        const dx = s.x1 - s.x0, dy = s.y1 - s.y0;
+        const len = Math.hypot(dx, dy);
+        if (!(len > 0.5)) continue;
+        const head = Math.min(12, len * 0.5);
+        const ux = dx / len, uy = dy / len;
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.moveTo(s.x0, s.y0);
+        ctx.lineTo(s.x1 - ux * head * 0.8, s.y1 - uy * head * 0.8);
+        ctx.stroke();
+        ctx.fillStyle = it.color;
+        ctx.beginPath();
+        ctx.moveTo(s.x1, s.y1);
+        ctx.lineTo(s.x1 - ux * head - uy * head * 0.45, s.y1 - uy * head + ux * head * 0.45);
+        ctx.lineTo(s.x1 - ux * head + uy * head * 0.45, s.y1 - uy * head - ux * head * 0.45);
+        ctx.closePath();
+        ctx.fill();
+        continue;
+      }
       if (s.type !== "lines") continue;
       ctx.setLineDash(s.dashed ? [8, 6] : []);
       ctx.beginPath();
@@ -212,6 +233,21 @@ export function drawItems(ctx: CanvasRenderingContext2D, v: View, items: DrawnIt
           default: ctx.arc(x, y, 5, 0, Math.PI * 2); ctx.fill();
         }
       }
+    }
+  }
+
+  // Beschriftungen (Vektoren, komplexe Zahlen) zuletzt, mit Rand in der Hintergrundfarbe
+  ctx.font = "italic 15px system-ui, 'Segoe UI', sans-serif";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "bottom";
+  for (const it of items) {
+    for (const s of it.shapes) {
+      if (s.type !== "label") continue;
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = t?.bg ?? "#ffffff";
+      ctx.strokeText(s.text, s.x + 8, s.y - 6);
+      ctx.fillStyle = it.color;
+      ctx.fillText(s.text, s.x + 8, s.y - 6);
     }
   }
   ctx.restore();

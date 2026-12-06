@@ -85,3 +85,24 @@ test("Vereinfachen und LaTeX-Ausgabe erhalten den Wert; Ableitung stimmt mit dem
   }
   assert.ok(checked > 1000 && derivChecked > 800, `zu wenige Vergleiche (${checked}/${derivChecked})`);
 });
+
+test("Graphmodell: zufällige Zeilen mit Vektoren und komplexen Zahlen werfen nie", async () => {
+  const { buildModel } = await import("../src/graph/model.ts");
+  const r = rng(31337);
+  const toks = ["\\vec{v}", "\\vec{u}", "z", "w", "i", "=", "+", "-", "\\cdot", "2", "3", "(1,2)", "(a,2)", "(1,2,3)", "\\frac{1}{2}", "^2", "\\overline{z}", "|z|", "\\operatorname{dot}(u,v)", "\\sqrt{-1}", "\\pi", "x", "a", "\\times", "(", ")", "\\begin{pmatrix}1\\\\2\\end{pmatrix}"];
+  for (let i = 0; i < 1500; i++) {
+    const lines: string[] = [];
+    for (let l = 0; l < 4; l++) {
+      let s = "";
+      for (let k = 0, n = 1 + Math.floor(r() * 6); k < n; k++) s += toks[Math.floor(r() * toks.length)];
+      lines.push(s);
+    }
+    const src = lines.join("\n");
+    try {
+      const m = buildModel(src, { a: 2 });
+      for (const it of m.items) it.draw({ ...(await import("../src/graph/viewport.ts")).defaultView() });
+    } catch (err) {
+      assert.fail(`buildModel warf bei „${src.replace(/\n/g, " ⏎ ")}“: ${String(err)}`);
+    }
+  }
+});
